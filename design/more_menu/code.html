@@ -1,0 +1,300 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>More Menu — DriveFlow</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#356AC3',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D6E3F7',
+        'light-on-primary-container': '#1B3B73',
+        'light-secondary': '#D49B1A',
+        'light-on-secondary': '#241B05',
+        'light-secondary-container': '#F5E8C4',
+        'light-on-secondary-container': '#423108',
+        'light-tertiary': '#2E82B5',
+        'light-on-tertiary': '#101010',
+        'light-error': '#C94A4A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#F5E1E1',
+        'light-on-error-container': '#6E2525',
+        'light-success': '#51A36F',
+        'light-on-success': '#0D2114',
+        'light-background': '#F4F6F9',
+        'light-on-background': '#1E293B',
+        'light-surface': '#F4F6F9',
+        'light-surface-dim': '#E5E9F0',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#EAF0F6',
+        'light-surface-container-low': '#FFFFFF',
+        'light-surface-container': '#FFFFFF',
+        'light-surface-container-high': '#EDF1F7',
+        'light-surface-container-highest': '#E1E7F0',
+        'light-on-surface': '#1E293B',
+        'light-surface-variant': '#CBD5E1',
+        'light-on-surface-variant': '#475569',
+        'light-outline': '#64748B',
+        'light-outline-variant': '#D5DDE8',
+        'dark-primary': '#60A5FA',
+        'dark-on-primary': '#082042',
+        'dark-primary-container': '#2563EB',
+        'dark-on-primary-container': '#EFF6FF',
+        'dark-secondary': '#FACC15',
+        'dark-on-secondary': '#1F1600',
+        'dark-secondary-container': '#854D0E',
+        'dark-on-secondary-container': '#FEF9C3',
+        'dark-tertiary': '#38BDF8',
+        'dark-on-tertiary': '#082F49',
+        'dark-error': '#F87171',
+        'dark-on-error': '#450A0A',
+        'dark-error-container': '#B91C1C',
+        'dark-on-error-container': '#FEE2E2',
+        'dark-success': '#22C55E',
+        'dark-on-success': '#052E16',
+        'dark-background': '#0F1419',
+        'dark-on-background': '#F1F5F9',
+        'dark-surface': '#0F1419',
+        'dark-surface-dim': '#090D11',
+        'dark-surface-bright': '#2B3542',
+        'dark-surface-container-lowest': '#0A0E13',
+        'dark-surface-container-low': '#161D26',
+        'dark-surface-container': '#1C2430',
+        'dark-surface-container-high': '#252F3E',
+        'dark-surface-container-highest': '#303D4F',
+        'dark-on-surface': '#F1F5F9',
+        'dark-surface-variant': '#334155',
+        'dark-on-surface-variant': '#CBD5E1',
+        'dark-outline': '#94A3B8',
+        'dark-outline-variant': '#334155',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'page-margin': '12px',
+      },
+      fontFamily: {
+        'display': ['"Lexend"', 'sans-serif'],
+        'headline': ['"Lexend"', 'sans-serif'],
+        'title': ['"Atkinson Hyperlegible"', 'sans-serif'],
+        'body': ['"Atkinson Hyperlegible"', 'sans-serif'],
+        'label': ['"Atkinson Hyperlegible"', 'sans-serif'],
+        'mono': ['"Geist Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'split-toggle': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'split-toggle': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'split-toggle': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div class="min-h-[884px] w-full max-w-[430px] mx-auto flex flex-col gap-gutter-sm p-page-margin relative" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top Compact Status Strip -->
+    <header class="flex items-center justify-between px-gutter-xs shrink-0">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="font-mono text-mono-sm text-dark-on-surface tabular-nums" data-design-text-token="mono-sm">5:53</span>
+        <span class="font-label text-label-sm text-dark-on-surface-variant" data-design-text-token="label-sm">72°F</span>
+      </div>
+      <div class="flex items-center gap-gutter-sm text-dark-on-surface-variant">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">signal_cellular_alt</span>
+        <span class="font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">5G</span>
+        <span class="material-symbols-outlined text-title-md text-dark-success" aria-hidden="true">battery_5_bar</span>
+      </div>
+    </header>
+
+    <!-- Main 6-Row Stacked Menu (Ask AI + More Options) -->
+    <main class="flex-1 grid grid-rows-6 gap-gutter-md min-h-0">
+
+      <!-- 1. Ask AI -->
+      <button id="ai-trigger-btn" type="button" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="h-full rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-md pr-gutter-lg flex items-center justify-between gap-gutter-md text-left transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+        <div class="flex items-center gap-gutter-md min-w-0 h-full">
+          <div class="h-full aspect-square rounded-lg bg-dark-primary text-dark-on-primary flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined" style="font-size: 56px; font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">auto_awesome</span>
+          </div>
+          <div class="min-w-0">
+            <h2 class="font-headline text-headline-md text-dark-on-surface" data-design-text-token="headline-md">Ask AI</h2>
+            <p class="font-body text-body-md text-dark-on-surface-variant" data-design-text-token="body-md">Voice assistant &amp; smart search</p>
+          </div>
+        </div>
+        <span class="material-symbols-outlined text-dark-primary shrink-0" style="font-size: 42px;" aria-hidden="true">chevron_right</span>
+      </button>
+
+      <!-- 2. Phone / Recent Contacts -->
+      <button type="button" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="h-full rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-md pr-gutter-lg flex items-center justify-between gap-gutter-md text-left transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+        <div class="flex items-center gap-gutter-md min-w-0 h-full">
+          <div class="h-full aspect-square rounded-lg bg-dark-surface-container-high flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-dark-success" style="font-size: 56px; font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">call</span>
+          </div>
+          <div class="min-w-0">
+            <h2 class="font-headline text-headline-md text-dark-on-surface" data-design-text-token="headline-md">Phone &amp; Recent Contacts</h2>
+            <p class="font-body text-body-md text-dark-on-surface-variant" data-design-text-token="body-md">Alex • 12 min ago</p>
+          </div>
+        </div>
+        <span class="material-symbols-outlined text-dark-on-surface-variant shrink-0" style="font-size: 42px;" aria-hidden="true">chevron_right</span>
+      </button>
+
+      <!-- 3. Home - Navigation -->
+      <button type="button" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="h-full rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-md pr-gutter-lg flex items-center justify-between gap-gutter-md text-left transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+        <div class="flex items-center gap-gutter-md min-w-0 h-full">
+          <div class="h-full aspect-square rounded-lg bg-dark-surface-container-high flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-dark-secondary" style="font-size: 56px; font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">home</span>
+          </div>
+          <div class="min-w-0">
+            <h2 class="font-headline text-headline-md text-dark-on-surface" data-design-text-token="headline-md">Home</h2>
+            <p class="font-mono text-mono-md text-dark-on-surface-variant tabular-nums" data-design-text-token="mono-md">22 min • 8.4 mi</p>
+          </div>
+        </div>
+        <span class="material-symbols-outlined text-dark-secondary shrink-0" style="font-size: 40px;" aria-hidden="true">navigation</span>
+      </button>
+
+      <!-- 4. Office Navigation -->
+      <button type="button" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="h-full rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-md pr-gutter-lg flex items-center justify-between gap-gutter-md text-left transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+        <div class="flex items-center gap-gutter-md min-w-0 h-full">
+          <div class="h-full aspect-square rounded-lg bg-dark-surface-container-high flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-dark-primary" style="font-size: 56px; font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">work</span>
+          </div>
+          <div class="min-w-0">
+            <h2 class="font-headline text-headline-md text-dark-on-surface" data-design-text-token="headline-md">Office</h2>
+            <p class="font-mono text-mono-md text-dark-on-surface-variant tabular-nums" data-design-text-token="mono-md">18 min • 6.1 mi</p>
+          </div>
+        </div>
+        <span class="material-symbols-outlined text-dark-primary shrink-0" style="font-size: 40px;" aria-hidden="true">navigation</span>
+      </button>
+
+      <!-- 5. Settings -->
+      <button type="button" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="h-full rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-md pr-gutter-lg flex items-center justify-between gap-gutter-md text-left transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+        <div class="flex items-center gap-gutter-md min-w-0 h-full">
+          <div class="h-full aspect-square rounded-lg bg-dark-surface-container-high flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-dark-on-surface-variant" style="font-size: 56px;" aria-hidden="true">settings</span>
+          </div>
+          <div class="min-w-0">
+            <h2 class="font-headline text-headline-md text-dark-on-surface" data-design-text-token="headline-md">Settings</h2>
+            <p class="font-body text-body-md text-dark-on-surface-variant" data-design-text-token="body-md">Display, audio, connections</p>
+          </div>
+        </div>
+        <span class="material-symbols-outlined text-dark-on-surface-variant shrink-0" style="font-size: 42px;" aria-hidden="true">chevron_right</span>
+      </button>
+
+      <!-- 6. Donate -->
+      <button type="button" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="h-full rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-md pr-gutter-lg flex items-center justify-between gap-gutter-md text-left transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+        <div class="flex items-center gap-gutter-md min-w-0 h-full">
+          <div class="h-full aspect-square rounded-lg bg-dark-surface-container-high flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-dark-tertiary" style="font-size: 56px; font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">volunteer_activism</span>
+          </div>
+          <div class="min-w-0">
+            <h2 class="font-headline text-headline-md text-dark-on-surface" data-design-text-token="headline-md">Donate</h2>
+            <p class="font-body text-body-md text-dark-on-surface-variant" data-design-text-token="body-md">Support DriveFlow</p>
+          </div>
+        </div>
+        <span class="material-symbols-outlined text-dark-tertiary shrink-0" style="font-size: 42px;" aria-hidden="true">chevron_right</span>
+      </button>
+
+    </main>
+
+    <!-- AI Voice Overlay (Toggled by Ask AI Option) -->
+    <div id="ai-overlay" hidden class="absolute inset-x-page-margin bottom-24 z-20 rounded-xl bg-dark-surface-container-high border border-dark-primary p-gutter-md flex items-center justify-between gap-gutter-md">
+      <div class="flex items-center gap-gutter-md min-w-0">
+        <div class="w-9 h-9 rounded-full bg-dark-primary text-dark-on-primary flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-title-lg" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">auto_awesome</span>
+        </div>
+        <div class="min-w-0">
+          <p class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Listening…</p>
+          <p class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Say a destination or ask a question</p>
+        </div>
+      </div>
+      <button id="ai-close-btn" type="button" aria-label="Close AI assistant" class="w-9 h-9 rounded-full bg-dark-surface-container text-dark-on-surface-variant flex items-center justify-center hover:bg-dark-surface-bright">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+      </button>
+    </div>
+
+    <!-- BOTTOM DOCK: Big Go Back Button (Unified Rounded-lg Curve) -->
+    <nav aria-label="Dashboard Dock" class="shrink-0 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant p-gutter-sm grid grid-cols-1">
+      <button id="go-back-btn" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="w-full inline-flex items-center justify-center gap-gutter-md rounded-lg bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface py-gutter-lg px-gutter-xl font-headline text-title-lg transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">arrow_back</span>
+        <span data-design-text-token="title-lg">Go Back</span>
+      </button>
+    </nav>
+
+  </div>
+
+  <script>
+    (function () {
+      var aiBtn = document.getElementById('ai-trigger-btn');
+      var aiOverlay = document.getElementById('ai-overlay');
+      var aiClose = document.getElementById('ai-close-btn');
+      if (aiBtn && aiOverlay) {
+        aiBtn.addEventListener('click', function () {
+          aiOverlay.hidden = !aiOverlay.hidden;
+        });
+      }
+      if (aiClose && aiOverlay) {
+        aiClose.addEventListener('click', function () {
+          aiOverlay.hidden = true;
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

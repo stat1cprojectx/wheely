@@ -1,0 +1,423 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vertical Android Auto Dashboard — DriveFlow</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#356AC3',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D6E3F7',
+        'light-on-primary-container': '#1B3B73',
+        'light-secondary': '#D49B1A',
+        'light-on-secondary': '#241B05',
+        'light-secondary-container': '#F5E8C4',
+        'light-on-secondary-container': '#423108',
+        'light-tertiary': '#2E82B5',
+        'light-on-tertiary': '#101010',
+        'light-error': '#C94A4A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#F5E1E1',
+        'light-on-error-container': '#6E2525',
+        'light-success': '#51A36F',
+        'light-on-success': '#0D2114',
+        'light-background': '#F4F6F9',
+        'light-on-background': '#1E293B',
+        'light-surface': '#F4F6F9',
+        'light-surface-dim': '#E5E9F0',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#EAF0F6',
+        'light-surface-container-low': '#FFFFFF',
+        'light-surface-container': '#FFFFFF',
+        'light-surface-container-high': '#EDF1F7',
+        'light-surface-container-highest': '#E1E7F0',
+        'light-on-surface': '#1E293B',
+        'light-surface-variant': '#CBD5E1',
+        'light-on-surface-variant': '#475569',
+        'light-outline': '#64748B',
+        'light-outline-variant': '#D5DDE8',
+        'dark-primary': '#60A5FA',
+        'dark-on-primary': '#082042',
+        'dark-primary-container': '#2563EB',
+        'dark-on-primary-container': '#EFF6FF',
+        'dark-secondary': '#FACC15',
+        'dark-on-secondary': '#1F1600',
+        'dark-secondary-container': '#854D0E',
+        'dark-on-secondary-container': '#FEF9C3',
+        'dark-tertiary': '#38BDF8',
+        'dark-on-tertiary': '#082F49',
+        'dark-error': '#F87171',
+        'dark-on-error': '#450A0A',
+        'dark-error-container': '#B91C1C',
+        'dark-on-error-container': '#FEE2E2',
+        'dark-success': '#22C55E',
+        'dark-on-success': '#052E16',
+        'dark-background': '#0F1419',
+        'dark-on-background': '#F1F5F9',
+        'dark-surface': '#0F1419',
+        'dark-surface-dim': '#090D11',
+        'dark-surface-bright': '#2B3542',
+        'dark-surface-container-lowest': '#0A0E13',
+        'dark-surface-container-low': '#161D26',
+        'dark-surface-container': '#1C2430',
+        'dark-surface-container-high': '#252F3E',
+        'dark-surface-container-highest': '#303D4F',
+        'dark-on-surface': '#F1F5F9',
+        'dark-surface-variant': '#334155',
+        'dark-on-surface-variant': '#CBD5E1',
+        'dark-outline': '#94A3B8',
+        'dark-outline-variant': '#334155',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'page-margin': '12px',
+      },
+      fontFamily: {
+        'display': ['"Lexend"', 'sans-serif'],
+        'headline': ['"Lexend"', 'sans-serif'],
+        'title': ['"Atkinson Hyperlegible"', 'sans-serif'],
+        'body': ['"Atkinson Hyperlegible"', 'sans-serif'],
+        'label': ['"Atkinson Hyperlegible"', 'sans-serif'],
+        'mono': ['"Geist Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '700' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '700' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'split-toggle': '200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'split-toggle': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'split-toggle': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div class="min-h-[884px] w-full max-w-[430px] mx-auto flex flex-col gap-gutter-sm p-page-margin" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top Compact Status Strip -->
+    <header class="flex items-center justify-between px-gutter-xs">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="font-mono text-mono-sm text-dark-on-surface tabular-nums" data-design-text-token="mono-sm">5:53</span>
+        <span class="font-label text-label-sm text-dark-on-surface-variant" data-design-text-token="label-sm">72°F</span>
+      </div>
+      <div class="flex items-center gap-gutter-sm text-dark-on-surface-variant">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">signal_cellular_alt</span>
+        <span class="font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">5G</span>
+        <span class="material-symbols-outlined text-title-md text-dark-success" aria-hidden="true">battery_5_bar</span>
+      </div>
+    </header>
+
+    <!-- Main Vertical Dashboard Grid -->
+    <main class="flex-1 flex flex-col gap-gutter-sm">
+
+      <!-- TOP ZONE: Navigation Map -->
+      <section aria-label="Navigation Map" class="relative flex-1 min-h-[340px] rounded-xl overflow-hidden bg-dark-surface-container-lowest border border-dark-outline-variant">
+        <!-- Crisp Dark-Mode Vector Navigation Map -->
+        <svg viewBox="0 0 390 460" preserveAspectRatio="xMidYMid slice" class="absolute inset-0 w-full h-full" aria-hidden="true">
+          <rect width="390" height="460" fill="#0F1419"></rect>
+          <!-- Water / Bay Edge -->
+          <path d="M295 0 L390 0 L390 280 L330 230 L310 140 Z" fill="#161D26"></path>
+          <!-- Secondary Street Grid -->
+          <g stroke="#1C2430" stroke-width="2">
+            <line x1="0" y1="90" x2="310" y2="90"></line>
+            <line x1="0" y1="155" x2="320" y2="155"></line>
+            <line x1="0" y1="220" x2="340" y2="220"></line>
+            <line x1="0" y1="285" x2="390" y2="285"></line>
+            <line x1="0" y1="350" x2="390" y2="350"></line>
+            <line x1="70" y1="0" x2="70" y2="460"></line>
+            <line x1="145" y1="0" x2="145" y2="460"></line>
+            <line x1="225" y1="0" x2="225" y2="460"></line>
+            <line x1="295" y1="120" x2="295" y2="460"></line>
+          </g>
+          <!-- Major Arterials -->
+          <g stroke="#2B3542" stroke-width="6" stroke-linecap="round">
+            <path d="M-10 390 L185 330 L260 220 L360 110" fill="none"></path>
+            <path d="M40 0 L120 260 L90 460" fill="none"></path>
+          </g>
+          <!-- Active Route Halo -->
+          <path d="M178 455 L178 335 Q178 295 205 268 L262 212 Q285 190 298 158 L338 55" fill="none" stroke="#1E3A8A" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"></path>
+          <!-- Active Route Line -->
+          <path d="M178 455 L178 335 Q178 295 205 268 L262 212 Q285 190 298 158 L338 55" fill="none" stroke="#60A5FA" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"></path>
+          <!-- Street Labels -->
+          <text x="58" y="212" fill="#94A3B8" font-family="Atkinson Hyperlegible, sans-serif" font-size="11" font-weight="700">Harrison St</text>
+          <text x="235" y="268" fill="#94A3B8" font-family="Atkinson Hyperlegible, sans-serif" font-size="11" font-weight="700">I-80 E</text>
+          <text x="255" y="135" fill="#93C5FD" font-family="Atkinson Hyperlegible, sans-serif" font-size="11" font-weight="700">Bay Bridge</text>
+
+          <!-- Vehicle Navigation Puck -->
+          <circle cx="178" cy="348" r="22" fill="#60A5FA" fill-opacity="0.22"></circle>
+          <circle cx="178" cy="348" r="14" fill="#161D26" stroke="#93C5FD" stroke-width="2.5"></circle>
+          <polygon points="178,339 185,355 178,351 171,355" fill="#93C5FD"></polygon>
+        </svg>
+
+        <!-- Top Map Controls: Turn-by-Turn Banner -->
+        <div class="relative z-10 m-gutter-sm flex flex-col gap-gutter-xs">
+          <!-- Turn-by-Turn Banner -->
+          <div class="rounded-lg bg-dark-surface-container-low border border-dark-outline-variant p-gutter-sm flex items-center gap-gutter-sm">
+            <div class="w-10 h-10 rounded-md bg-dark-primary-container text-dark-on-primary-container flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">merge</span>
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-baseline gap-gutter-sm">
+                <span class="font-display text-headline-md text-dark-on-surface tabular-nums" data-design-text-token="headline-md">0.6 mi</span>
+                <span class="font-mono text-mono-sm text-dark-primary" data-design-text-token="mono-sm">I-80 E</span>
+              </div>
+              <p class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Merge onto I-80 E toward Oakland</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right-Side Google Maps Quick Controls: Navigation Recenter & Voice Guidance -->
+        <div class="absolute right-gutter-sm bottom-14 z-10 flex flex-col gap-gutter-xs">
+          <button type="button" aria-label="Recenter navigation" class="w-9 h-9 rounded-full bg-dark-surface-container-low border border-dark-outline-variant text-dark-primary inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">my_location</span>
+          </button>
+          <button type="button" aria-label="Voice guidance" class="w-9 h-9 rounded-full bg-dark-surface-container-low border border-dark-outline-variant text-dark-on-surface inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">volume_up</span>
+          </button>
+        </div>
+
+        <!-- AI Voice Overlay (Toggled by AI Button) -->
+        <div id="ai-overlay" hidden class="absolute inset-x-gutter-sm bottom-16 z-20 rounded-xl bg-dark-surface-container-high border border-dark-primary p-gutter-md flex items-center justify-between gap-gutter-md">
+          <div class="flex items-center gap-gutter-md min-w-0">
+            <div class="w-9 h-9 rounded-full bg-dark-primary text-dark-on-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-title-lg" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">auto_awesome</span>
+            </div>
+            <div class="min-w-0">
+              <p class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Listening…</p>
+              <p class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Ask for coffee, traffic, or messages</p>
+            </div>
+          </div>
+          <button id="ai-close-btn" type="button" aria-label="Close AI assistant" class="w-9 h-9 rounded-full bg-dark-surface-container text-dark-on-surface-variant flex items-center justify-center hover:bg-dark-surface-bright">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <!-- Bottom Floating Map HUD: Single Unified Bubble (Stop, ETA/Distance/Time, Speed) -->
+        <div class="absolute inset-x-gutter-sm bottom-gutter-sm z-10 rounded-full bg-dark-surface-container-low border border-dark-outline-variant p-gutter-xs pr-gutter-md flex items-center justify-between gap-gutter-sm">
+          <button id="stop-nav-btn" type="button" aria-label="Stop navigation" class="rounded-full bg-dark-error-container text-dark-on-error-container px-gutter-sm py-gutter-xs inline-flex items-center gap-gutter-xs shrink-0 transition-colors duration-state-change ease-state-change hover:opacity-90 active:scale-95">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+            <span class="font-label text-label-sm" data-design-text-token="label-sm">Stop</span>
+          </button>
+
+          <div class="flex items-center gap-gutter-xs min-w-0">
+            <span class="font-mono text-mono-sm text-dark-secondary tabular-nums" data-design-text-token="mono-sm">19 min</span>
+            <span class="text-dark-outline" aria-hidden="true">•</span>
+            <span class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums" data-design-text-token="mono-sm">8.4 mi</span>
+            <span class="text-dark-outline" aria-hidden="true">•</span>
+            <span class="font-mono text-mono-sm text-dark-on-surface tabular-nums" data-design-text-token="mono-sm">6:12</span>
+          </div>
+
+          <div class="flex items-baseline gap-gutter-xs shrink-0 pl-gutter-sm border-l border-dark-outline-variant">
+            <span class="font-mono text-mono-md text-dark-on-surface tabular-nums" data-design-text-token="mono-md">48</span>
+            <span class="font-label text-label-sm text-dark-outline" data-design-text-token="label-sm">MPH</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- BOTTOM SEGMENT: Single Full-Width Area (Media Controls OR Unfolded Apps/Settings) -->
+      <section id="bottom-segment" aria-label="Media Controls and Quick Actions" class="flex flex-col">
+        <!-- View 1: Full-Width Media Controls (Default) -->
+        <article id="media-view" data-component-id="card-action" data-component-type="card" data-component-variant="action" class="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-lg flex flex-col justify-between gap-gutter-lg">
+          <!-- Artist & Song Info (No large visual player) -->
+          <header class="flex items-center gap-gutter-md min-w-0">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrCCb1IK0e2pWhHD9Mgvtx-GwJVbkL9mZPSRDJE09fVRkyn8Now5MuR7dWdI9aiubGhxKkCuuUcJqGj-7iYQrWdroT5o-r0jI9bgw6u4FvuVm6V048-mralgoZix9YNtwRxXFS1jTuYAkoslO23U8i086AJ4JlchlO5EAFpejuEpNo4W7jYX0TNfK-FubMDyFS7fLC365amCDDyncCZSbaXr309Mb8k9nCCoBZyubtKj6wUi54Mlshdpo_4" alt="Radiohead album artwork" class="w-14 h-14 rounded-lg object-cover shrink-0 border border-dark-outline-variant">
+            <div class="min-w-0 flex-1">
+              <h2 id="track-title" class="font-headline text-headline-md text-dark-on-surface leading-tight" data-design-text-token="headline-md">Everything In Its Right Place</h2>
+              <p class="font-body text-body-md text-dark-on-surface-variant" data-design-text-token="body-md">Radiohead</p>
+            </div>
+          </header>
+
+          <!-- Large Thumb-Friendly Transport Controls -->
+          <footer class="flex items-center justify-center gap-gutter-xl">
+            <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Previous track" class="w-12 h-12 rounded-full bg-dark-surface-container-high text-dark-on-surface inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">skip_previous</span>
+            </button>
+
+            <button id="play-pause-btn" data-component-id="button-icon-play" data-component-type="button" data-component-variant="icon" type="button" aria-label="Pause playback" class="w-14 h-14 rounded-full bg-dark-primary text-dark-on-primary inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-dark-primary-container hover:text-dark-on-primary-container active:scale-95">
+              <span id="play-pause-icon" class="material-symbols-outlined text-headline-lg" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">pause</span>
+            </button>
+
+            <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Next track" class="w-12 h-12 rounded-full bg-dark-surface-container-high text-dark-on-surface inline-flex items-center justify-center transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">skip_next</span>
+            </button>
+          </footer>
+        </article>
+
+        <!-- View 2: Unfolded Quick Options + Settings (Replaces Media when More button is clicked) -->
+        <div id="apps-view" hidden aria-label="Quick Options and Settings" class="rounded-xl bg-dark-surface-container border border-dark-outline-variant p-gutter-md grid grid-cols-2 gap-gutter-sm">
+          <button type="button" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="rounded-lg bg-dark-surface-container-high p-gutter-md flex items-center gap-gutter-md text-left transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+            <span class="material-symbols-outlined text-dark-secondary text-headline-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">home</span>
+            <div>
+              <p class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Home</p>
+              <p class="font-mono text-mono-sm text-dark-on-surface-variant tabular-nums" data-design-text-token="mono-sm">22 min</p>
+            </div>
+          </button>
+
+          <button type="button" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="rounded-lg bg-dark-surface-container-high p-gutter-md flex items-center gap-gutter-md text-left transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+            <span class="material-symbols-outlined text-dark-success text-headline-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">call</span>
+            <div>
+              <p class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Alex</p>
+              <p class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Recent call</p>
+            </div>
+          </button>
+
+          <button type="button" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="rounded-lg bg-dark-surface-container-high p-gutter-md flex items-center gap-gutter-md text-left transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+            <span class="material-symbols-outlined text-dark-primary text-headline-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">local_cafe</span>
+            <div>
+              <p class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Coffee</p>
+              <p class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">On route</p>
+            </div>
+          </button>
+
+          <button type="button" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="rounded-lg bg-dark-surface-container-high p-gutter-md flex items-center gap-gutter-md text-left transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+            <span class="material-symbols-outlined text-dark-tertiary text-headline-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">podcasts</span>
+            <div>
+              <p class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Podcasts</p>
+              <p class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Resume</p>
+            </div>
+          </button>
+
+          <button type="button" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="col-span-2 rounded-lg bg-dark-surface-container-high border border-dark-outline-variant p-gutter-md flex items-center justify-between text-left transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+            <div class="flex items-center gap-gutter-md">
+              <span class="material-symbols-outlined text-dark-on-surface-variant text-headline-md" aria-hidden="true">settings</span>
+              <div>
+                <p class="font-title text-title-md text-dark-on-surface" data-design-text-token="title-md">Settings</p>
+                <p class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Display, audio, and connections</p>
+              </div>
+            </div>
+            <span class="material-symbols-outlined text-dark-on-surface-variant text-title-lg" aria-hidden="true">chevron_right</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- BOTTOM DOCK: Icon-Only Ask AI + More (Unified Rounded-lg Curve) -->
+      <nav aria-label="Dashboard Dock" class="rounded-lg bg-dark-surface-container-low border border-dark-outline-variant p-gutter-sm grid grid-cols-2 gap-gutter-sm">
+        <!-- Button 1: AI Assistant -->
+        <button id="ai-trigger-btn" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" aria-label="Ask AI" class="inline-flex items-center justify-center rounded-lg bg-dark-primary text-dark-on-primary py-gutter-md px-gutter-lg transition-colors duration-state-change ease-state-change hover:bg-dark-primary-container hover:text-dark-on-primary-container active:scale-95">
+          <span class="material-symbols-outlined text-display-lg-mobile" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">auto_awesome</span>
+        </button>
+
+        <!-- Button 2: Unfold Quick Options & Settings (Replaces Media in Bottom Segment) -->
+        <button id="apps-toggle-btn" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" aria-label="More" aria-expanded="false" class="inline-flex items-center justify-center rounded-lg bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface py-gutter-md px-gutter-lg transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright active:scale-95">
+          <span id="apps-toggle-icon" class="material-symbols-outlined text-display-lg-mobile" aria-hidden="true">more_horiz</span>
+        </button>
+      </nav>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      var appsBtn = document.getElementById('apps-toggle-btn');
+      var appsIcon = document.getElementById('apps-toggle-icon');
+      var mediaView = document.getElementById('media-view');
+      var appsView = document.getElementById('apps-view');
+      var isAppsOpen = false;
+
+      if (appsBtn && mediaView && appsView) {
+        appsBtn.addEventListener('click', function () {
+          isAppsOpen = !isAppsOpen;
+          appsBtn.setAttribute('aria-expanded', String(isAppsOpen));
+          if (isAppsOpen) {
+            mediaView.hidden = true;
+            appsView.hidden = false;
+            appsIcon.textContent = 'music_note';
+            appsBtn.setAttribute('aria-label', 'Media');
+            appsBtn.classList.remove('bg-dark-surface-container-high', 'text-dark-on-surface', 'border-dark-outline-variant');
+            appsBtn.classList.add('bg-dark-secondary', 'text-dark-on-secondary', 'border-dark-secondary');
+          } else {
+            appsView.hidden = true;
+            mediaView.hidden = false;
+            appsIcon.textContent = 'more_horiz';
+            appsBtn.setAttribute('aria-label', 'More');
+            appsBtn.classList.remove('bg-dark-secondary', 'text-dark-on-secondary', 'border-dark-secondary');
+            appsBtn.classList.add('bg-dark-surface-container-high', 'text-dark-on-surface', 'border-dark-outline-variant');
+          }
+        });
+      }
+
+      var playBtn = document.getElementById('play-pause-btn');
+      var playIcon = document.getElementById('play-pause-icon');
+      var isPlaying = true;
+      if (playBtn && playIcon) {
+        playBtn.addEventListener('click', function () {
+          isPlaying = !isPlaying;
+          playIcon.textContent = isPlaying ? 'pause' : 'play_arrow';
+          playBtn.setAttribute('aria-label', isPlaying ? 'Pause playback' : 'Play');
+        });
+      }
+
+      var aiBtn = document.getElementById('ai-trigger-btn');
+      var aiOverlay = document.getElementById('ai-overlay');
+      var aiClose = document.getElementById('ai-close-btn');
+      if (aiBtn && aiOverlay) {
+        aiBtn.addEventListener('click', function () {
+          aiOverlay.hidden = !aiOverlay.hidden;
+        });
+      }
+      if (aiClose && aiOverlay) {
+        aiClose.addEventListener('click', function () {
+          aiOverlay.hidden = true;
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "Wheely",
+    "slug": "wheely",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "scheme": "wheely",
+    "plugins": [
+      "expo-router",
+      "expo-location",
+      "expo-splash-screen"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.wheely.app"
+    },
+    "android": {
+      "package": "com.wheely.app",
+      "permissions": [
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.VIBRATE"
+      ]
+    }
+  }
+}
