@@ -14,6 +14,7 @@ Short handoff for Wheely.
 - Design tokens: `design/DESIGN.md` (dark/light palettes, 4/8/12/16/24px spacing, Lexend / Atkinson Hyperlegible / Geist Mono, unified-curve radii).
 - Commands: `npm start` / `npm run go` for Expo Go UI; `npm run android` dev build required for BLE HID; `npm run typecheck`; `npx expo export --platform android`.
 - Input: `expo-key-event` → `src/input/keyMap.ts` → `src/input/ControllerProvider.tsx`; focus scopes via `src/input/useFocusScope.ts`; on-screen test pad for Expo Go.
+- Native key bridge pauses while `textEditing` is true so controller keys do not steal focus/keys from `TextInput`.
 - Expo Go must not import `expo-key-event`; native map module is loaded only when needed. Plain `expo start` opens a dev-client URL that Expo Go cannot use.
 
 ## Current map/routing stack
@@ -27,7 +28,7 @@ Short handoff for Wheely.
 
 ## What is built and working
 - Screens: `/`, `/navigation`, `/more`, `/settings`, `/controller`; all controllable with Up / Down / Enter / Back and touch.
-- Landing: live map, full-screen destination search (search field, Home/Work, results only) with immediate keyboard focus; dock, quick actions, recent media, AI/More hidden while searching.
+- Landing: live map, full-screen destination search (search field, Home/Work, results only) with immediate keyboard focus; dock, quick actions, recent media, AI/More hidden while searching. Search uses a direct `TextInput`; the map stays mounted but is visually hidden/pointer-events-disabled while search is open. An automatic blur/refocus cycle works around Expo Go Android initial-focus keystroke loss.
 - Route preview: full OSRM polyline, ETA/distance, large START.
 - Active nav: follow, rotate/tilt camera, rider puck/arrow, turn banner, distance-to-turn, remaining distance/ETA/speed, EXIT, pan/pinch pause + RECENTER.
 - Simulate Ride advances a marker along OSRM geometry at 12 m/s for desk testing.
@@ -37,5 +38,5 @@ Short handoff for Wheely.
 ## Known issues / next exact tasks
 - Dev build needed for the full dark/light OpenFreeMap map: run `npm run android` once after adding `@maplibre/maplibre-react-native`; Expo Go uses the light-only `RealMap` fallback (`tile.openstreetmap.de`).
 - Validate heading behavior: desk compass + Simulate Ride can check UI/camera; true GPS course/road alignment needs an outdoor ride test.
-- Destination search intentionally hides the dock, quick actions, recent media, AI, and More; keep it limited to the search field, close button, Home/Work shortcuts, and results.
+- Destination search intentionally hides the dock, quick actions, recent media, AI, and More; keep it limited to the search field, close button, Home/Work shortcuts, and results. If initial typing regresses on Expo Go, re-check the blur/refocus timing in `DestinationOverlay.tsx` and the hidden-but-mounted map in `app/index.tsx`.
 - Remaining placeholders: voice guidance, media/calls/Ask AI/Donate; production should replace public Nominatim/OSRM endpoints with a keyed/self-hosted provider.

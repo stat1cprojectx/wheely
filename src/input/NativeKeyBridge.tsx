@@ -7,6 +7,7 @@ import type { ButtonEvent } from './types';
 /** Loaded only when the native expo-key-event module is available (dev build). */
 export function NativeKeyBridge({ onButton }: { onButton: (event: ButtonEvent) => void }) {
   const enabled = useAppStore((s) => s.hidEnabled);
+  const textEditing = useAppStore((s) => s.textEditing);
   const setLastKey = useAppStore((s) => s.setLastKey);
 
   const handler = useCallback(
@@ -25,13 +26,14 @@ export function NativeKeyBridge({ onButton }: { onButton: (event: ButtonEvent) =
   controlsRef.current = controls;
 
   useEffect(() => {
-    if (!enabled) {
+    // Don't let the native key listener steal focus/time keys while typing.
+    if (!enabled || textEditing) {
       controlsRef.current.stopListening();
       return;
     }
     controlsRef.current.startListening();
     return () => controlsRef.current.stopListening();
-  }, [enabled]);
+  }, [enabled, textEditing]);
 
   return null;
 }

@@ -1,6 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useFocusScope } from '../input/useFocusScope';
 import { useAppStore, type SavedPlace } from '../store/appStore';
 import { searchPlaces, type PlaceResult } from '../services/routing';
@@ -39,12 +39,6 @@ export function DestinationOverlay({
   useEffect(() => {
     getCurrentLocation().then(setNear).catch(() => undefined);
   }, []);
-
-  useEffect(() => {
-    if (!autoFocus) return;
-    const timer = setTimeout(() => inputRef.current?.focus(), 60);
-    return () => clearTimeout(timer);
-  }, [autoFocus]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -149,6 +143,34 @@ export function DestinationOverlay({
     },
   });
 
+  const didAutoFocusRef = useRef(false);
+  const scopeFocusRef = useRef(scope.focus);
+  scopeFocusRef.current = scope.focus;
+
+  useEffect(() => {
+    if (!autoFocus || didAutoFocusRef.current) return;
+    didAutoFocusRef.current = true;
+    // Expo Go Android: initial auto-focus can show cursor/keyboard while text
+    // still isn't routed into the input. Reproduce the manual workaround of
+    // tapping away then back into the search field.
+    let second: ReturnType<typeof setTimeout> | undefined;
+    const first = setTimeout(() => {
+      inputRef.current?.blur();
+      setTextEditing(false);
+      second = setTimeout(() => {
+        scopeFocusRef.current('dest-search');
+        setTextEditing(true);
+        inputRef.current?.focus();
+      }, 100);
+    }, 220);
+    return () => {
+      clearTimeout(first);
+      if (second) clearTimeout(second);
+    };
+  }, [autoFocus, setTextEditing]);
+
+  const searchFocused = scope.isFocused('dest-search');
+
   return (
     <View
       style={{
@@ -164,45 +186,82 @@ export function DestinationOverlay({
       }}
     >
       <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'center' }}>
-        <Focusable
-          id="dest-search"
-            focus={scope}
-            onPress={() => inputRef.current?.focus()}
-            style={{
-              flex: 1,
-              minHeight: 52,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: spacing.sm,
-              paddingHorizontal: spacing.md,
-              paddingVertical: spacing.sm,
-              backgroundColor: colors.surfaceContainer,
-              borderColor: colors.outlineVariant,
-              borderRadius: radius.full,
+        <View
+          style={{
+            flex: 1,
+            minHeight: 52,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.sm,
+            paddingHorizontal: spacing.md,
+            backgroundColor: colors.surfaceContainer,
+            borderWidth: 1,
+            borderColor: searchFocused ? colors.primary : colors.outlineVariant,
+            borderRadius: radius.full,
+            ...(searchFocused
+              ? {
+                  shadowColor: colors.primary,
+                  shadowOpacity: 0.4,
+                  shadowRadius: 14,
+                  shadowOffset: { width: 0, height: 0 },
+                  elevation: 8,
+                }
+              : null),
+          }}
+        >
+          <Pressable
+            onPress={() => {
+              scope.focus('dest-search');
+              setTextEditing(true);
+              inputRef.current?.focus();
             }}
+            hitSlop={8}
+            accessibilityLabel="Focus destination search"
+            style={{ paddingVertical: spacing.sm }}
           >
             <MaterialIcons name="search" size={22} color={colors.success} />
-            <TextInput
-              ref={inputRef}
-              value={query}
-              onChangeText={setQuery}
-              returnKeyType="search"
-              autoFocus={autoFocus}
-              showSoftInputOnFocus
-              onSubmitEditing={() => void submitSearch()}
-              placeholder={saveAs ? `Search to save ${saveAs}` : 'Search destination'}
-              placeholderTextColor={colors.onSurfaceVariant}
-              onFocus={() => {
-                setTextEditing(true);
-              }}
-              onBlur={() => {
-                setTextEditing(false);
-              }}
-              style={[type.bodyMd, { flex: 1, color: colors.onSurface, padding: 0 }]}
-            />
-            {(loading || submitting) && <ActivityIndicator size="small" color={colors.primary} />}
-          </Focusable>
-          <Focusable
+          </Pressable>
+          <TextInput
+            ref={inputRef}
+            value={query}
+            onChangeText={setQuery}
+            returnKeyType="search"
+            autoFocus={autoFocus}
+            showSoftInputOnFocus
+            autoCorrect={false}
+            autoCapitalize="none"
+            onSubmitEditing={() => void submitSearch()}
+            placeholder={saveAs ? `Search to save ${saveAs}` : 'Search destination'}
+            placeholderTextColor={colors.onSurfaceVariant}
+            selectionColor={colors.primary}
+            cursorColor={colors.primary}
+            onPressIn={() => {
+              scope.focus('dest-search');
+              setTextEditing(true);
+            }}
+            onFocus={() => {
+              scope.focus('dest-search');
+              setTextEditing(true);
+            }}
+            onBlur={() => {
+              setTextEditing(false);
+            }}
+            style={[
+              type.bodyMd,
+              {
+                flex: 1,
+                alignSelf: 'stretch',
+                minWidth: 0,
+                minHeight: 44,
+                color: colors.onSurface,
+                paddingVertical: spacing.sm,
+                paddingHorizontal: 0,
+              },
+            ]}
+          />
+          {(loading || submitting) && <ActivityIndicator size="small" color={colors.primary} />}
+        </View>
+        <Focusable
             id="dest-close"
             focus={scope}
             onPress={() => {

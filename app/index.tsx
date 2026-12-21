@@ -148,35 +148,43 @@ export default function LandingScreen() {
             borderColor: colors.outlineVariant,
           }}
         >
-          <MapSurface mode="idle" current={current} follow heading={heading} />
-          <View style={{ position: 'absolute', right: spacing.sm, bottom: spacing.sm, zIndex: 10 }}>
-            <Focusable
-              id="recenter"
-              focus={focus}
-              onPress={() => {
-                getCurrentLocation().then(setCurrent).catch((error) => setLocationError(error instanceof Error ? error.message : 'Location unavailable'));
-              }}
-              accessibilityLabel="Recenter map"
-              radius={radius.full}
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: radius.full,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: colors.surfaceContainerLow,
-                borderColor: colors.outlineVariant,
-              }}
-            >
-              <MaterialIcons name="my-location" size={22} color={colors.primary} />
-            </Focusable>
-          </View>
-
-          {!!locationError && (
-            <View style={{ position: 'absolute', left: spacing.sm, bottom: spacing.sm, right: 60, backgroundColor: colors.surfaceContainerLow, borderRadius: radius.md, padding: spacing.sm, borderWidth: 1, borderColor: colors.outlineVariant }}>
-              <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]} numberOfLines={2}>{locationError}</Text>
+          <View
+            style={{
+              flex: 1,
+              opacity: showDestination ? 0 : 1,
+              pointerEvents: showDestination ? 'none' : 'auto',
+            }}
+          >
+            <MapSurface mode="idle" current={current} follow heading={heading} />
+            <View style={{ position: 'absolute', right: spacing.sm, bottom: spacing.sm, zIndex: 10 }}>
+              <Focusable
+                id="recenter"
+                focus={focus}
+                onPress={() => {
+                  getCurrentLocation().then(setCurrent).catch((error) => setLocationError(error instanceof Error ? error.message : 'Location unavailable'));
+                }}
+                accessibilityLabel="Recenter map"
+                radius={radius.full}
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: radius.full,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: colors.surfaceContainerLow,
+                  borderColor: colors.outlineVariant,
+                }}
+              >
+                <MaterialIcons name="my-location" size={22} color={colors.primary} />
+              </Focusable>
             </View>
-          )}
+
+            {!!locationError && (
+              <View style={{ position: 'absolute', left: spacing.sm, bottom: spacing.sm, right: 60, backgroundColor: colors.surfaceContainerLow, borderRadius: radius.md, padding: spacing.sm, borderWidth: 1, borderColor: colors.outlineVariant }}>
+                <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]} numberOfLines={2}>{locationError}</Text>
+              </View>
+            )}
+          </View>
 
           {showDestination && (
             <DestinationOverlay
