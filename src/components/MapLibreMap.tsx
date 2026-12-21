@@ -11,7 +11,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { LatLng } from '../services/location';
-import { bearingBetween, offsetCoordinate } from '../services/routing';
+import { bearingBetween, createRiderArrowRing, offsetCoordinate } from '../services/routing';
 import { useTheme } from '../theme/tokens';
 
 export type MapMode = 'idle' | 'preview' | 'active';
@@ -21,6 +21,8 @@ type Props = {
   current?: LatLng | null;
   destination?: LatLng | null;
   route?: LatLng[];
+  traveledRoute?: LatLng[];
+  remainingRoute?: LatLng[];
   follow?: boolean;
   heading?: number | null;
   cameraDuration?: number;
@@ -37,12 +39,31 @@ function normalizeBearing(value: number) {
   return ((value % 360) + 360) % 360;
 }
 
+function lineFeatures(coordinates: LatLng[]) {
+  return coordinates.length > 1
+    ? [
+        {
+          type: 'Feature' as const,
+          properties: {},
+          geometry: {
+            type: 'LineString' as const,
+            coordinates: coordinates.map(
+              (point) => [point.longitude, point.latitude] as [number, number],
+            ),
+          },
+        },
+      ]
+    : [];
+}
+
 /** OpenStreetMap vector basemap via OpenFreeMap — no API key, no Google. */
 export function MapLibreMap({
   mode,
   current = null,
   destination = null,
   route = [],
+  traveledRoute = [],
+  remainingRoute = [],
   follow = false,
   heading = 0,
   cameraDuration = 900,
@@ -59,6 +80,9 @@ export function MapLibreMap({
   const initialCenter: LngLat = current
     ? [current.longitude, current.latitude]
     : DEFAULT_CENTER;
+  const isActive = mode === 'active';
+  const hasSplitRoute = traveledRoute.length > 1 || remainingRoute.length > 1;
+  const visibleRemaining = hasSplitRoute ? remainingRoute : route;
 
   const routeBounds = useMemo<LngLatBounds | null>(() => {
     if (route.length < 2) return null;
@@ -73,23 +97,50 @@ export function MapLibreMap({
   }, [route]);
 
   const routeData = useMemo<GeoJSON.FeatureCollection<GeoJSON.LineString>>(
+    () => ({ type: 'FeatureCollection', features: lineFeatures(visibleRemaining) }),
+    [visibleRemaining],
+  );
+
+  const traveledData = useMemo<GeoJSON.FeatureCollection<GeoJSON.LineString>>(
+    () => ({ type: 'FeatureCollection', features: lineFeatures(traveledRoute) }),
+    [traveledRoute],
+  );
+
+  const remainingData = useMemo<GeoJSON.FeatureCollection<GeoJSON.LineString>>(
+    () => ({ type: 'FeatureCollection', features: lineFeatures(remainingRoute) }),
+    [remainingRoute],
+  );
+
+  const riderArrow = useMemo(
+    () =>
+      current && isActive
+        ? createRiderArrowRing(current, normalizeBearing(heading ?? current.heading ?? 0))
+        : [],
+    [current, heading, isActive],
+  );
+
+  const riderArrowData = useMemo<GeoJSON.FeatureCollection<GeoJSON.Polygon>>(
     () => ({
       type: 'FeatureCollection',
       features:
-        route.length > 1
+        riderArrow.length > 0
           ? [
               {
                 type: 'Feature',
                 properties: {},
                 geometry: {
-                  type: 'LineString',
-                  coordinates: route.map((point) => [point.longitude, point.latitude] as [number, number]),
+                  type: 'Polygon',
+                  coordinates: [
+                    riderArrow.map(
+                      (point) => [point.longitude, point.latitude] as [number, number],
+                    ),
+                  ],
                 },
               },
             ]
           : [],
     }),
-    [route],
+    [riderArrow],
   );
 
   // Idle: rider centered, rotated to device/route heading once one is available.
@@ -129,8 +180,6 @@ export function MapLibreMap({
     });
   }, [cameraDuration, current, follow, heading, mode, styleLoaded]);
 
-  const isActive = mode === 'active';
-
   return (
     <View style={StyleSheet.absoluteFill}>
       <Map
@@ -151,21 +200,78 @@ export function MapLibreMap({
           ref={cameraRef}
           initialViewState={{ center: initialCenter, zoom: IDLE_ZOOM, bearing: 0, pitch: 0 }}
         />
-        {route.length > 1 && (
-          <GeoJSONSource id="wheely-route" data={routeData}>
+        {hasSplitRoute ? (
+          <>
+            {traveledData.features.length > 0 && (
+              <GeoJSONSource id="wheely-route-traveled" data={traveledData}>
+                <Layer
+                  id="wheely-route-traveled-halo"
+                  type="line"
+                  source="wheely-route-traveled"
+                  paint={{ 'line-color': map.routeTraveledHalo, 'line-width': 8 }}
+                  layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+                />
+                <Layer
+                  id="wheely-route-traveled-line"
+                  type="line"
+                  source="wheely-route-traveled"
+                  paint={{ 'line-color': map.routeTraveled, 'line-width': 4 }}
+                  layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+                />
+              </GeoJSONSource>
+            )}
+            {remainingData.features.length > 0 && (
+              <GeoJSONSource id="wheely-route-remaining" data={remainingData}>
+                <Layer
+                  id="wheely-route-remaining-halo"
+                  type="line"
+                  source="wheely-route-remaining"
+                  paint={{ 'line-color': map.routeHalo, 'line-width': 10 }}
+                  layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+                />
+                <Layer
+                  id="wheely-route-remaining-line"
+                  type="line"
+                  source="wheely-route-remaining"
+                  paint={{ 'line-color': map.route, 'line-width': 6 }}
+                  layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+                />
+              </GeoJSONSource>
+            )}
+          </>
+        ) : (
+          routeData.features.length > 0 && (
+            <GeoJSONSource id="wheely-route" data={routeData}>
+              <Layer
+                id="wheely-route-halo"
+                type="line"
+                source="wheely-route"
+                paint={{ 'line-color': map.routeHalo, 'line-width': 10 }}
+                layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+              />
+              <Layer
+                id="wheely-route-line"
+                type="line"
+                source="wheely-route"
+                paint={{ 'line-color': map.route, 'line-width': 6 }}
+                layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+              />
+            </GeoJSONSource>
+          )
+        )}
+        {riderArrowData.features.length > 0 && (
+          <GeoJSONSource id="wheely-rider-arrow" data={riderArrowData}>
             <Layer
-              id="wheely-route-halo"
-              type="line"
-              source="wheely-route"
-              paint={{ 'line-color': map.routeHalo, 'line-width': 10 }}
-              layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+              id="wheely-rider-arrow-fill"
+              type="fill"
+              source="wheely-rider-arrow"
+              paint={{ 'fill-color': map.puckHalo, 'fill-opacity': 1 }}
             />
             <Layer
-              id="wheely-route-line"
+              id="wheely-rider-arrow-outline"
               type="line"
-              source="wheely-route"
-              paint={{ 'line-color': map.route, 'line-width': 6 }}
-              layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+              source="wheely-rider-arrow"
+              paint={{ 'line-color': map.puckRing, 'line-width': 2 }}
             />
           </GeoJSONSource>
         )}
@@ -183,7 +289,7 @@ export function MapLibreMap({
             />
           </Marker>
         )}
-        {current && (
+        {current && !isActive && (
           <Marker id="wheely-rider" lngLat={[current.longitude, current.latitude]} anchor="center">
             <View
               style={{

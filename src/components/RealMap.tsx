@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import MapView, { Marker, Polyline, UrlTile, type Region } from 'react-native-maps';
+import MapView, { Marker, Polygon, Polyline, UrlTile, type Region } from 'react-native-maps';
 import type { LatLng } from '../services/location';
-import { bearingBetween, offsetCoordinate } from '../services/routing';
+import { bearingBetween, createRiderArrowRing, offsetCoordinate } from '../services/routing';
 import { useTheme } from '../theme/tokens';
 
 export type MapMode = 'idle' | 'preview' | 'active';
@@ -12,6 +12,8 @@ type Props = {
   current: LatLng | null;
   destination?: LatLng | null;
   route?: LatLng[];
+  traveledRoute?: LatLng[];
+  remainingRoute?: LatLng[];
   follow?: boolean;
   heading?: number | null;
   cameraDuration?: number;
@@ -38,6 +40,8 @@ export function RealMap({
   current,
   destination = null,
   route = [],
+  traveledRoute = [],
+  remainingRoute = [],
   follow = false,
   heading = 0,
   cameraDuration = 900,
@@ -83,6 +87,15 @@ export function RealMap({
     ? { latitude: current.latitude, longitude: current.longitude, latitudeDelta: 0.04, longitudeDelta: 0.03 }
     : DEFAULT_REGION;
   const isActive = mode === 'active';
+  const hasSplitRoute = traveledRoute.length > 1 || remainingRoute.length > 1;
+  const visibleRemaining = hasSplitRoute ? remainingRoute : route;
+  const riderArrow = useMemo(
+    () =>
+      current && isActive
+        ? createRiderArrowRing(current, normalizeBearing(heading ?? current.heading ?? 0))
+        : [],
+    [current, heading, isActive],
+  );
 
   return (
     <View style={StyleSheet.absoluteFill}>
@@ -106,16 +119,22 @@ export function RealMap({
         }}
       >
         <UrlTile urlTemplate={tileUrl} maximumZ={19} tileSize={256} />
-        {route.length > 1 && (
+        {traveledRoute.length > 1 && (
           <>
-            <Polyline coordinates={route} strokeWidth={10} strokeColor={map.routeHalo} />
-            <Polyline coordinates={route} strokeWidth={6} strokeColor={map.route} />
+            <Polyline coordinates={traveledRoute} strokeWidth={8} strokeColor={map.routeTraveledHalo} />
+            <Polyline coordinates={traveledRoute} strokeWidth={4} strokeColor={map.routeTraveled} />
+          </>
+        )}
+        {visibleRemaining.length > 1 && (
+          <>
+            <Polyline coordinates={visibleRemaining} strokeWidth={10} strokeColor={map.routeHalo} />
+            <Polyline coordinates={visibleRemaining} strokeWidth={6} strokeColor={map.route} />
           </>
         )}
         {destination && (
           <Marker coordinate={destination} pinColor={colors.primary} title="Destination" />
         )}
-        {current && (
+        {current && !isActive && (
           <Marker coordinate={current} anchor={{ x: 0.5, y: 0.5 }} title="You">
             <View
               style={{
@@ -128,6 +147,14 @@ export function RealMap({
               }}
             />
           </Marker>
+        )}
+        {riderArrow.length > 0 && (
+          <Polygon
+            coordinates={riderArrow}
+            fillColor={map.puckHalo}
+            strokeColor={map.puckRing}
+            strokeWidth={2}
+          />
         )}
       </MapView>
       <View pointerEvents="none" style={{ position: 'absolute', left: 4, bottom: 2, zIndex: 2 }}>

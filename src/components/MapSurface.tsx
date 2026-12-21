@@ -9,6 +9,8 @@ type Props = {
   current?: LatLng | null;
   destination?: LatLng | null;
   route?: LatLng[];
+  traveledRoute?: LatLng[];
+  remainingRoute?: LatLng[];
   follow?: boolean;
   heading?: number | null;
   cameraDuration?: number;
@@ -36,6 +38,8 @@ export function MapSurface({
   current = null,
   destination = null,
   route = [],
+  traveledRoute = [],
+  remainingRoute = [],
   follow = false,
   heading = 0,
   cameraDuration,
@@ -49,6 +53,8 @@ export function MapSurface({
           current={current}
           destination={destination}
           route={route}
+          traveledRoute={traveledRoute}
+          remainingRoute={remainingRoute}
           follow={follow}
           heading={heading}
           cameraDuration={cameraDuration}
@@ -60,6 +66,8 @@ export function MapSurface({
           current={current}
           destination={destination}
           route={route}
+          traveledRoute={traveledRoute}
+          remainingRoute={remainingRoute}
           follow={follow}
           heading={heading}
           cameraDuration={cameraDuration}
@@ -71,6 +79,8 @@ export function MapSurface({
           current={current}
           destination={destination}
           route={route}
+          traveledRoute={traveledRoute}
+          remainingRoute={remainingRoute}
           follow={follow}
           heading={heading}
           cameraDuration={cameraDuration}
@@ -82,6 +92,8 @@ export function MapSurface({
           current={current}
           destination={destination}
           route={route}
+          traveledRoute={traveledRoute}
+          remainingRoute={remainingRoute}
           follow={follow}
           heading={heading}
           cameraDuration={cameraDuration}

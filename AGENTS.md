@@ -23,20 +23,20 @@ Short handoff for Wheely.
 - Optional Google surface via `src/components/MapSurface.tsx` / `GoogleMapView.tsx` when `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set; otherwise dormant. Default path needs no Google key.
 - Search: Nominatim via `src/services/routing.ts` (`limit=8`, descriptive User-Agent, location bias). Routing: OSRM route geometry, steps, ETA/distance.
 - Position/course: `src/services/location.ts` (`Accuracy.Highest`, `timeInterval: 1000`, `distanceInterval: 5`, `watchHeading` compass fallback).
-- Active camera: MapLibre `easeTo` / `fitBounds` (OpenFreeMap) and `animateCamera` (Expo Go fallback) drive the same follow/tilt/look-ahead behavior; heading source is GPS course → compass → OSRM route tangent/fallback.
+- Active camera: MapLibre `easeTo` / `fitBounds` (OpenFreeMap) and `animateCamera` (Expo Go fallback) drive the same follow/tilt/look-ahead behavior. Heading snaps to the projected OSRM route tangent while on-route; GPS course/compass is fallback. The rider is a flat geographic arrow polygon, and covered route is muted while only the untraveled route stays blue.
 - Public Nominatim/OSRM endpoints are rate-limited; internet is required for search/routing.
 
 ## What is built and working
 - Screens: `/`, `/navigation`, `/more`, `/settings`, `/controller`; all controllable with Up / Down / Enter / Back and touch.
 - Landing: live map, full-screen destination search (search field, Home/Work, results only) with immediate keyboard focus; dock, quick actions, recent media, AI/More hidden while searching. Search uses a direct `TextInput`; the map stays mounted but is visually hidden/pointer-events-disabled while search is open. An automatic blur/refocus cycle works around Expo Go Android initial-focus keystroke loss.
 - Route preview: full OSRM polyline, ETA/distance, large START.
-- Active nav: follow, rotate/tilt camera, rider puck/arrow, turn banner, distance-to-turn, remaining distance/ETA/speed, EXIT, pan/pinch pause + RECENTER.
-- Simulate Ride advances a marker along OSRM geometry at 12 m/s for desk testing.
+- Active nav: follow, rotate/tilt camera, flat rider arrow, turn banner, distance-to-turn, compact bottom HUD with ETA/duration/covered/remaining/speed beside an icon-only red EXIT, pan/pinch pause + RECENTER. Active media card drops artwork and uses smaller type/controls.
+- Simulate Ride advances the flat arrow along OSRM geometry at 12 m/s; reaching the destination auto-completes the ride, hides EXIT, and returns to landing.
 - No mock Android status strip; Android supplies battery/network/time.
 - `npm run typecheck` passes; `npx expo export --platform android` passed after the MapLibre integration.
 
 ## Known issues / next exact tasks
 - Dev build needed for the full dark/light OpenFreeMap map: run `npm run android` once after adding `@maplibre/maplibre-react-native`; Expo Go uses the light-only `RealMap` fallback (`tile.openstreetmap.de`).
-- Validate heading behavior: desk compass + Simulate Ride can check UI/camera; true GPS course/road alignment needs an outdoor ride test.
+- Validate road snapping, flat-arrow pitch, traveled-route graying, and auto-arrival with desk compass + Simulate Ride; true GPS course/road alignment needs an outdoor ride test.
 - Destination search intentionally hides the dock, quick actions, recent media, AI, and More; keep it limited to the search field, close button, Home/Work shortcuts, and results. If initial typing regresses on Expo Go, re-check the blur/refocus timing in `DestinationOverlay.tsx` and the hidden-but-mounted map in `app/index.tsx`.
 - Remaining placeholders: voice guidance, media/calls/Ask AI/Donate; production should replace public Nominatim/OSRM endpoints with a keyed/self-hosted provider.

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
-import MapView, { Marker, Polyline, PROVIDER_GOOGLE, type Region } from 'react-native-maps';
+import MapView, { Marker, Polygon, Polyline, PROVIDER_GOOGLE, type Region } from 'react-native-maps';
 import type { LatLng } from '../services/location';
-import { offsetCoordinate } from '../services/routing';
+import { createRiderArrowRing, offsetCoordinate } from '../services/routing';
 import { useTheme } from '../theme/tokens';
 
 export { GOOGLE_MAPS_KEY, hasGoogleKey } from '../config/maps';
@@ -22,6 +22,8 @@ type Props = {
   current?: LatLng | null;
   destination?: LatLng | null;
   route?: LatLng[];
+  traveledRoute?: LatLng[];
+  remainingRoute?: LatLng[];
   follow?: boolean;
   heading?: number | null;
   cameraDuration?: number;
@@ -38,6 +40,8 @@ export function GoogleMapView({
   current = null,
   destination = null,
   route = [],
+  traveledRoute = [],
+  remainingRoute = [],
   follow = false,
   heading = 0,
   cameraDuration = 900,
@@ -82,6 +86,15 @@ export function GoogleMapView({
     ? { latitude: current.latitude, longitude: current.longitude, latitudeDelta: 0.04, longitudeDelta: 0.03 }
     : INITIAL_REGION;
   const isActive = mode === 'active';
+  const hasSplitRoute = traveledRoute.length > 1 || remainingRoute.length > 1;
+  const visibleRemaining = hasSplitRoute ? remainingRoute : route;
+  const riderArrow = useMemo(
+    () =>
+      current && isActive
+        ? createRiderArrowRing(current, normalizeBearing(heading ?? current.heading ?? 0))
+        : [],
+    [current, heading, isActive],
+  );
 
   return (
     <MapView
@@ -103,14 +116,28 @@ export function GoogleMapView({
         if (details.isGesture) onUserGesture?.();
       }}
     >
-      {route.length > 1 && (
+      {traveledRoute.length > 1 && (
         <>
-          <Polyline coordinates={route} strokeWidth={10} strokeColor={map.routeHalo} />
-          <Polyline coordinates={route} strokeWidth={6} strokeColor={map.route} />
+          <Polyline coordinates={traveledRoute} strokeWidth={8} strokeColor={map.routeTraveledHalo} />
+          <Polyline coordinates={traveledRoute} strokeWidth={4} strokeColor={map.routeTraveled} />
+        </>
+      )}
+      {visibleRemaining.length > 1 && (
+        <>
+          <Polyline coordinates={visibleRemaining} strokeWidth={10} strokeColor={map.routeHalo} />
+          <Polyline coordinates={visibleRemaining} strokeWidth={6} strokeColor={map.route} />
         </>
       )}
       {destination && <Marker coordinate={destination} pinColor={colors.primary} title="Destination" />}
-      {current && <Marker coordinate={current} title="You" />}
+      {current && !isActive && <Marker coordinate={current} title="You" />}
+      {riderArrow.length > 0 && (
+        <Polygon
+          coordinates={riderArrow}
+          fillColor={map.puckHalo}
+          strokeColor={map.puckRing}
+          strokeWidth={2}
+        />
+      )}
     </MapView>
   );
 }

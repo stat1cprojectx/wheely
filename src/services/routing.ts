@@ -23,6 +23,18 @@ export type RoutePlan = {
   steps: RouteStep[];
 };
 
+export type RouteProjection = {
+  point: LatLng;
+  bearing: number;
+  distanceFromStart: number;
+  remainingMeters: number;
+  totalMeters: number;
+  ratio: number;
+  distanceToRoute: number;
+  traveled: LatLng[];
+  remaining: LatLng[];
+};
+
 const NOMINATIM = 'https://nominatim.openstreetmap.org';
 const OSRM = 'https://router.project-osrm.org';
 
@@ -190,6 +202,105 @@ export function offsetCoordinate(origin: LatLng, bearingDeg: number, meters: num
       Math.cos(angular) - Math.sin(lat1) * Math.sin(lat2),
     );
   return { latitude: toDeg(lat2), longitude: toDeg(lon2) };
+}
+
+/**
+ * Projects the rider onto the route polyline. One result drives route progress,
+ * road-aligned heading, the arrow polygon, and the traveled/remaining split.
+ */
+export function projectRoute(current: LatLng, coordinates: LatLng[]): RouteProjection | null {
+  if (coordinates.length < 2) return null;
+
+  let bestDistance = Infinity;
+  let bestSegment = 0;
+  let bestRatio = 0;
+  let bestDistanceFromStart = 0;
+  let bestBearing = 0;
+  let cumulative = 0;
+  let total = 0;
+
+  for (let i = 0; i < coordinates.length - 1; i += 1) {
+    const a = coordinates[i];
+    const b = coordinates[i + 1];
+    const segmentLength = distanceMeters(a, b);
+    if (segmentLength <= 0) continue;
+
+    // Local equirectangular projection keeps the math cheap at city scale.
+    const cosLat = Math.cos(((a.latitude + b.latitude) / 2) * Math.PI / 180);
+    const dx = (b.longitude - a.longitude) * cosLat;
+    const dy = b.latitude - a.latitude;
+    const px = (current.longitude - a.longitude) * cosLat;
+    const py = current.latitude - a.latitude;
+    const denominator = dx * dx + dy * dy;
+    const rawRatio = denominator > 0 ? (px * dx + py * dy) / denominator : 0;
+    const ratio = Math.min(1, Math.max(0, rawRatio));
+
+    const projected = {
+      latitude: a.latitude + (b.latitude - a.latitude) * ratio,
+      longitude: a.longitude + (b.longitude - a.longitude) * ratio,
+    };
+    const distance = distanceMeters(current, projected);
+
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestSegment = i;
+      bestRatio = ratio;
+      bestDistanceFromStart = cumulative + segmentLength * ratio;
+      const useNextBearing = ratio > 0.98 && i < coordinates.length - 2;
+      bestBearing = useNextBearing
+        ? bearingBetween(coordinates[i + 1], coordinates[i + 2])
+        : bearingBetween(a, b);
+    }
+
+    cumulative += segmentLength;
+    total += segmentLength;
+  }
+
+  if (!Number.isFinite(bestDistance)) return null;
+
+  const a = coordinates[bestSegment];
+  const b = coordinates[bestSegment + 1];
+  const point = {
+    latitude: a.latitude + (b.latitude - a.latitude) * bestRatio,
+    longitude: a.longitude + (b.longitude - a.longitude) * bestRatio,
+  };
+  const traveled = [...coordinates.slice(0, bestSegment + 1), point];
+  const remaining = [point, ...coordinates.slice(bestSegment + 1)];
+  const remainingMeters = Math.max(0, total - bestDistanceFromStart);
+
+  return {
+    point,
+    bearing: bestBearing,
+    distanceFromStart: bestDistanceFromStart,
+    remainingMeters,
+    totalMeters: total,
+    ratio: total > 0 ? Math.min(1, Math.max(0, bestDistanceFromStart / total)) : 0,
+    distanceToRoute: bestDistance,
+    traveled,
+    remaining,
+  };
+}
+
+/** Closed geographic ring for a flat rider arrow (points north at bearing 0). */
+export function createRiderArrowRing(
+  center: LatLng,
+  headingDeg: number,
+  lengthMeters = 18,
+  widthMeters = 12,
+): LatLng[] {
+  const bearing = ((headingDeg % 360) + 360) % 360;
+  const forward = (meters: number) => offsetCoordinate(center, bearing, meters);
+  const side = (origin: LatLng, meters: number, right: boolean) =>
+    offsetCoordinate(origin, bearing + (right ? 90 : -90), meters);
+
+  const tip = forward(lengthMeters / 2);
+  const shoulderRight = side(forward(lengthMeters / 6), widthMeters / 2, true);
+  const tailRight = side(forward(-lengthMeters / 2), widthMeters / 2, true);
+  const notch = forward(-lengthMeters / 4);
+  const tailLeft = side(forward(-lengthMeters / 2), widthMeters / 2, false);
+  const shoulderLeft = side(forward(lengthMeters / 6), widthMeters / 2, false);
+
+  return [tip, shoulderRight, tailRight, notch, tailLeft, shoulderLeft, tip];
 }
 
 function formatInstruction(type: string, modifier: string | undefined, road: string | undefined) {
