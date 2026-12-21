@@ -32,7 +32,6 @@ export function DestinationOverlay({
   const [error, setError] = useState<string | null>(null);
   const [near, setNear] = useState<LatLng | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [hasFocus, setHasFocus] = useState(autoFocus);
   const setTextEditing = useAppStore((s) => s.setTextEditing);
   const homePlace = useAppStore((s) => s.homePlace);
   const workPlace = useAppStore((s) => s.workPlace);
@@ -194,11 +193,9 @@ export function DestinationOverlay({
               placeholder={saveAs ? `Search to save ${saveAs}` : 'Search destination'}
               placeholderTextColor={colors.onSurfaceVariant}
               onFocus={() => {
-                setHasFocus(true);
                 setTextEditing(true);
               }}
               onBlur={() => {
-                setHasFocus(false);
                 setTextEditing(false);
               }}
               style={[type.bodyMd, { flex: 1, color: colors.onSurface, padding: 0 }]}
@@ -220,12 +217,6 @@ export function DestinationOverlay({
             <MaterialIcons name="close" size={22} color={colors.onSurfaceVariant} />
           </Focusable>
         </View>
-
-        {hasFocus && query.trim().length === 0 && !saveAs && (
-          <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>
-            Search places, addresses, or destinations.
-          </Text>
-        )}
 
         <ScrollView
           keyboardShouldPersistTaps="handled"

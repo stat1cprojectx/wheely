@@ -129,7 +129,11 @@ export default function LandingScreen() {
 
   return (
     <AppShell
-      footer={<Dock focus={focus} onAskAi={() => setShowAi((v) => !v)} onMore={() => setAppsOpen((v) => !v)} moreActive={appsOpen} />}
+      footer={
+        showDestination ? undefined : (
+          <Dock focus={focus} onAskAi={() => setShowAi((v) => !v)} onMore={() => setAppsOpen((v) => !v)} moreActive={appsOpen} />
+        )
+      }
     >
       <View style={{ flex: 1, minHeight: 0, flexDirection: 'column', gap: spacing.sm }}>
 
@@ -219,21 +223,23 @@ export default function LandingScreen() {
           />
         )}
 
-        <View style={{ flexShrink: 0 }}>
-          {appsOpen ? (
-            <AppsView
-              focus={focus}
-              onHome={() => startSaved('home')}
-              onAlex={() => setShowCall(true)}
-              onCoffee={() => { setSaveAs(null); setDestinationQuery('coffee'); setShowDestination(true); }}
-              onPodcasts={() => setPlaying((v) => !v)}
-              onSettings={() => router.push('/settings')}
-              homeSubtitle={homePlace?.subtitle ?? 'Tap to set'}
-            />
-          ) : (
-            <MediaCard focus={focus} playing={playing} onTogglePlay={() => setPlaying((v) => !v)} />
-          )}
-        </View>
+        {!showDestination && (
+          <View style={{ flexShrink: 0 }}>
+            {appsOpen ? (
+              <AppsView
+                focus={focus}
+                onHome={() => startSaved('home')}
+                onAlex={() => setShowCall(true)}
+                onCoffee={() => { setSaveAs(null); setDestinationQuery('coffee'); setShowDestination(true); }}
+                onPodcasts={() => setPlaying((v) => !v)}
+                onSettings={() => router.push('/settings')}
+                homeSubtitle={homePlace?.subtitle ?? 'Tap to set'}
+              />
+            ) : (
+              <MediaCard focus={focus} playing={playing} onTogglePlay={() => setPlaying((v) => !v)} />
+            )}
+          </View>
+        )}
 
       </View>
     </AppShell>

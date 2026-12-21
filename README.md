@@ -26,6 +26,8 @@ npm run android              # dev build: required for BLE HID keyboard input
 
 `expo-dev-client` is installed (needed for HID input), so plain `npx expo start` produces a `wheely://` development-build link that Expo Go cannot open. Always use `--go` for Expo Go.
 
+The proper map needs a dev build: `src/components/MapLibreMap.tsx` uses MapLibre Native with keyless OpenFreeMap vector tiles and does not run in Expo Go. Expo Go still works for UI/controller testing with a light-only keyless OSM raster fallback in `src/components/RealMap.tsx` (`tile.openstreetmap.de`, not the rate-limited `tile.openstreetmap.org`). Rebuild with `npm run android` after adding a native module.
+
 If you ever land on a white splash with only the app name, the root layout no longer blocks on font loading and hides the splash after the first render. A fatal render error is shown on-device and logged to the terminal as `[Wheely] fatal render error:`.
 
 If the terminal shows **no bundle log at all** after scanning (`Android Bundled ...`), the phone never reached Metro. Use `npm run go:tunnel`, or make sure phone and PC are on the same Wi‑Fi with no client isolation/VPN blocking port 8081. The first line to appear should be `[Wheely] app/_layout module evaluated`.
@@ -56,7 +58,7 @@ If your remote sends something different (e.g. `KeyW` / `KeyS`), add the key to 
 - `Back` is consumed by the topmost scope (overlays close first, otherwise the screen navigates back).
 - Overlays register at priority `10`, so destination search and the assistant take over the buttons while open.
 - In destination search, `Enter` on the empty search field focuses it for touch/keyboard typing, then submits the first result once a query exists. `Home` and `Work` can be saved once and used without typing.
-- Opening destination search takes over the whole screen, focuses the input immediately, unmounts the landing quick actions, and empties the landing focus order so the bike buttons only address the search field, results, and close control. Home/Work shortcuts stay available while the query is empty and give way to larger result rows while typing.
+- Opening destination search takes over the whole screen: the search field, close button, Home/Work shortcuts (while the query is empty), and search results are the only visible controls. The landing quick actions, recent media card, AI button, More button, and dock are all unmounted, and the landing focus order is emptied so bike buttons only address search. Home/Work give way to result rows while typing.
 - On the route preview, `Enter` on **START** begins active navigation; on the active screen, **EXIT** stops it and **RECENTER** appears whenever a pan/pinch breaks follow mode.
 - The **SIM** control toggles Simulate Ride without leaving the focus model.
 - Settings → Helmet Audio has a mode: `Enter` enters volume mode, then `Up`/`Down` change volume and `Back` leaves the mode.
@@ -68,7 +70,7 @@ The highlighted item gets a 3px primary-colour ring, a glow, and a haptic tick o
 - `expo-location` provides the current position and live GPS updates (speed included) after foreground permission. Updates use `Accuracy.Highest` with a 1 s / 5 m interval so heading and speed react quickly.
 - Place search uses [Nominatim](https://nominatim.org/) (`https://nominatim.openstreetmap.org`) with a descriptive `User-Agent`, a location bias, and up to eight results.
 - Routes and turn steps come from [OSRM](https://project-osrm.org/) (`https://router.project-osrm.org`), including distance, duration, geometry, and maneuver instructions.
-- The default map is `react-native-maps` with `mapType="none"` and CARTO dark/light OSM tiles via `UrlTile`; with the native Google base layer disabled, the "API key required" watermark is no longer drawn. Light/dark palettes, route halo, destination pin, and the navigation puck follow `design/DESIGN.md`.
+- The default map is MapLibre Native (`@maplibre/maplibre-react-native`) with OpenFreeMap's open-source vector styles: `dark` in the dark theme and `positron` in light. No Google or CARTO key, no watermark, and attribution stays visible. Route halo, destination pin, and the navigation puck follow `design/DESIGN.md`.
 - Home and Work are stored locally with AsyncStorage via Zustand; tapping an unset shortcut opens search and saves the chosen place.
 - Selecting a destination shows a **route preview**: the whole OSRM polyline is framed, with total ETA/distance and a large START button.
 - START switches to **active navigation**: the native camera smoothly animates to the GPS position, rotates to the rider's bearing/course, tilts to ~52°, zooms to 18, and biases its center ~55 m ahead so the puck sits lower-center with the road ahead visible. A fixed arrow marks the heading.
@@ -78,9 +80,9 @@ The highlighted item gets a 3px primary-colour ring, a glow, and a haptic tick o
 
 ### Map engine check
 
-`react-native-maps` 1.29.11 already supports what this needs natively: `Camera.heading` and `Camera.pitch`, plus `animateCamera(camera, { duration })` for smooth interpolation. `onRegionChange` reports `details.isGesture` on Google Maps (the Android provider), so manual gestures can be separated from app-driven camera moves. No MapLibre switch is necessary; both the OSM/CARTO surface and the optional Google surface use the same camera controller.
+MapLibre Native gives us `bearing` / `pitch` camera stops and `easeTo` / `fitBounds` animations. The same heading chain drives the camera, and `onRegionIsChanging` exposes `userInteraction`, so a manual pan/pinch pauses follow and reveals RECENTER without reacting to app-driven moves.
 
-The default surface sets `mapType="none"` so no native Google basemap is requested and no "API key required" watermark should appear over the CARTO tiles. Confirm on a device/dev build; if the watermark persists, check the native map provider before falling back to MapLibre or a custom renderer. Compass fallbacks can be checked at a desk (compass + Simulate Ride); true GPS course/road alignment needs an outdoor ride test.
+CARTO's raster tiles began requiring a key on 25 Sep 2026 and otherwise served an "API KEY REQUIRED · carto.com/basemaps/apikey" image, and the public `tile.openstreetmap.org` server blocks app traffic that does not follow its tile usage policy. The default map now uses keyless OpenFreeMap styles. OpenFreeMap is free, open source, allows commercial use, needs no key or account, and its attribution is shown by MapLibre. MapLibre is native code: it runs in a dev build, not Expo Go, where the keyless OSM raster fallback (`react-native-maps` + `UrlTile` against `tile.openstreetmap.de`) is light-only. The Google surface remains optional and dormant unless a Google key is set. Compass fallbacks can be desk-checked (compass + Simulate Ride); true GPS course/road alignment needs an outdoor ride test.
 
 ### Simulate Ride
 
@@ -90,7 +92,7 @@ These are public demo endpoints and are rate-limited. They are fine for a protot
 
 ## Google Maps (optional)
 
-By default the app draws the real OSM/CARTO map described above. To switch the map surface to Google Maps:
+By default the app draws the keyless OpenFreeMap map described above. The Google path below is a dormant legacy option; it is only used when a Google key is explicitly configured in a dev build. To switch to it:
 
 1. Copy `.env.example` to `.env` and set `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=...`.
 2. Add the same key to `app.json` so the native Android map can use it:
@@ -105,7 +107,7 @@ By default the app draws the real OSM/CARTO map described above. To switch the m
 
 3. Rebuild the dev build (`npx expo run:android`).
 
-`src/components/MapSurface.tsx` picks the native Google map when the env key exists, otherwise the OSM/CARTO map. Both surfaces render the same live location, route, and destination from the open-source routing services. `GoogleMapView.tsx` applies dark/light custom map styles so the Google surface matches the Wheely palette. Google Directions is not used; the route still comes from OSRM.
+`src/components/MapSurface.tsx` picks the native Google map only when the env key exists; otherwise dev builds use `MapLibreMap.tsx` (OpenFreeMap) and Expo Go falls back to `RealMap.tsx` (OSM raster). All surfaces render the same live location, route, and destination from the open-source routing services. `GoogleMapView.tsx` applies dark/light custom map styles so the Google surface matches the Wheely palette. Google Directions is not used; the route still comes from OSRM.
 
 ## Things that are intentionally placeholders
 

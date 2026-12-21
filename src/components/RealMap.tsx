@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, Polyline, UrlTile, type Region } from 'react-native-maps';
 import type { LatLng } from '../services/location';
@@ -43,16 +43,10 @@ export function RealMap({
   cameraDuration = 900,
   onUserGesture,
 }: Props) {
-  const { colors, map, mode: themeMode } = useTheme();
+  const { colors, map } = useTheme();
   const mapRef = useRef<MapView | null>(null);
-  const lastHeadingRef = useRef(0);
-  const tileUrl = useMemo(
-    () =>
-      themeMode === 'dark'
-        ? 'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'
-        : 'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
-    [themeMode],
-  );
+  // Keyless OpenStreetMap.de raster tiles: Expo Go fallback (MapLibre needs a dev build).
+  const tileUrl = 'https://tile.openstreetmap.de/{z}/{x}/{y}.png';
 
   // Idle: keep the rider centered. Rotate the map to device/route heading so
   // it is not static, but keep north-up until we have a real signal.
@@ -60,7 +54,6 @@ export function RealMap({
     if (mode !== 'idle' || !follow || !current) return;
     const hasSignal = (current.speed ?? 0) > 1 || (heading ?? 0) !== 0;
     const bearing = hasSignal ? normalizeBearing(heading ?? current.heading ?? 0) : 0;
-    if (hasSignal) lastHeadingRef.current = bearing;
     mapRef.current?.animateCamera({ center: current, heading: bearing, pitch: 0, zoom: 15 }, { duration: 500 });
   }, [current, follow, heading, mode]);
 
@@ -139,7 +132,7 @@ export function RealMap({
       </MapView>
       <View pointerEvents="none" style={{ position: 'absolute', left: 4, bottom: 2, zIndex: 2 }}>
         <Text style={{ color: colors.onSurfaceVariant, fontSize: 8, opacity: 0.55 }}>
-          © OpenStreetMap contributors · © CARTO
+          © OpenStreetMap contributors
         </Text>
       </View>
     </View>

@@ -9,7 +9,8 @@
     "plugins": [
       "expo-router",
       "expo-location",
-      "expo-splash-screen"
+      "expo-splash-screen",
+      "@maplibre/maplibre-react-native"
     ],
     "experiments": {
       "typedRoutes": true

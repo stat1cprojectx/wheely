@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { View } from 'react-native';
 import { hasGoogleKey } from '../config/maps';
 import type { LatLng } from '../services/location';
@@ -14,6 +15,22 @@ type Props = {
   onUserGesture?: () => void;
 };
 
+const isExpoGo = Constants.appOwnership === 'expo';
+
+type MapLibreModule = typeof import('./MapLibreMap');
+
+function getMapLibre(): MapLibreModule | null {
+  if (isExpoGo) return null;
+  try {
+    // Only available in a dev/release build after `npx expo run:android`.
+    return require('./MapLibreMap') as MapLibreModule;
+  } catch {
+    return null;
+  }
+}
+
+const mapLibre = getMapLibre();
+
 export function MapSurface({
   mode,
   current = null,
@@ -26,8 +43,30 @@ export function MapSurface({
 }: Props) {
   return (
     <View style={{ position: 'absolute', inset: 0 }}>
-      {hasGoogleKey ? (
+      {isExpoGo || (!hasGoogleKey && !mapLibre) ? (
+        <RealMap
+          mode={mode}
+          current={current}
+          destination={destination}
+          route={route}
+          follow={follow}
+          heading={heading}
+          cameraDuration={cameraDuration}
+          onUserGesture={onUserGesture}
+        />
+      ) : hasGoogleKey ? (
         <GoogleNative
+          mode={mode}
+          current={current}
+          destination={destination}
+          route={route}
+          follow={follow}
+          heading={heading}
+          cameraDuration={cameraDuration}
+          onUserGesture={onUserGesture}
+        />
+      ) : mapLibre ? (
+        <mapLibre.MapLibreMap
           mode={mode}
           current={current}
           destination={destination}
@@ -53,8 +92,9 @@ export function MapSurface({
   );
 }
 
-/** Only loaded when a Google key is configured, so Expo Go never imports native maps. */
+/** Legacy optional surface, only active when a Google key is explicitly configured. */
 function GoogleNative(props: Props) {
   const { GoogleMapView } = require('./GoogleMapView') as typeof import('./GoogleMapView');
   return <GoogleMapView {...props} />;
 }
+
