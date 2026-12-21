@@ -126,7 +126,7 @@ export default function LandingScreen() {
             borderColor: colors.outlineVariant,
           }}
         >
-          <MapSurface active={false} current={current} follow />
+          <MapSurface mode="idle" current={current} follow />
           <View style={{ position: 'absolute', right: spacing.sm, bottom: spacing.sm, zIndex: 10 }}>
             <Focusable
               id="recenter"

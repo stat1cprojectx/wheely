@@ -1,16 +1,16 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Text, View } from 'react-native';
-import type { RouteStep } from '../services/routing';
-import { formatDistance } from '../services/routing';
+import { formatDistance, type RouteStep } from '../services/routing';
 import { radius, spacing, type, useTheme } from '../theme/tokens';
 
 type Props = {
   step: RouteStep | null;
+  distanceToTurn: number;
   destination: string;
   units: 'US' | 'METRIC';
 };
 
-export function NavBanner({ step, destination, units }: Props) {
+export function NavBanner({ step, distanceToTurn, destination, units }: Props) {
   const { colors } = useTheme();
   return (
     <View
@@ -27,20 +27,20 @@ export function NavBanner({ step, destination, units }: Props) {
     >
       <View
         style={{
-          width: 40,
-          height: 40,
+          width: 44,
+          height: 44,
           borderRadius: radius.md,
           backgroundColor: colors.primaryContainer,
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        <MaterialIcons name="merge" size={24} color={colors.onPrimaryContainer} />
+        <MaterialIcons name="merge" size={26} color={colors.onPrimaryContainer} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm }}>
           <Text style={[type.headlineMd, { color: colors.onSurface }]}>
-            {step ? formatDistance(step.distanceMeters, units) : '—'}
+            {formatDistance(distanceToTurn, units)}
           </Text>
           {!!step?.road && <Text style={[type.monoSml, { color: colors.primary }]} numberOfLines={1}>{step.road}</Text>}
         </View>

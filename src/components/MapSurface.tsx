@@ -4,34 +4,49 @@ import type { LatLng } from '../services/location';
 import { RealMap } from './RealMap';
 
 type Props = {
-  active: boolean;
+  mode: 'idle' | 'preview' | 'active';
   current?: LatLng | null;
   destination?: LatLng | null;
   route?: LatLng[];
   follow?: boolean;
-  onUserPan?: () => void;
+  heading?: number | null;
+  cameraDuration?: number;
+  onUserGesture?: () => void;
 };
 
-export function MapSurface({ active, current = null, destination = null, route = [], follow = false, onUserPan }: Props) {
+export function MapSurface({
+  mode,
+  current = null,
+  destination = null,
+  route = [],
+  follow = false,
+  heading = 0,
+  cameraDuration,
+  onUserGesture,
+}: Props) {
   return (
     <View style={{ position: 'absolute', inset: 0 }}>
       {hasGoogleKey ? (
         <GoogleNative
-          active={active}
+          mode={mode}
           current={current}
           destination={destination}
           route={route}
           follow={follow}
-          onUserPan={onUserPan}
+          heading={heading}
+          cameraDuration={cameraDuration}
+          onUserGesture={onUserGesture}
         />
       ) : (
         <RealMap
-          active={active}
+          mode={mode}
           current={current}
           destination={destination}
           route={route}
           follow={follow}
-          onUserPan={onUserPan}
+          heading={heading}
+          cameraDuration={cameraDuration}
+          onUserGesture={onUserGesture}
         />
       )}
     </View>

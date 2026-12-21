@@ -160,6 +160,38 @@ export function distanceMeters(a: LatLng, b: LatLng) {
   return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** Compass bearing in degrees (0 = north, 90 = east) from a to b. */
+export function bearingBetween(a: LatLng, b: LatLng) {
+  const toRad = (v: number) => (v * Math.PI) / 180;
+  const lat1 = toRad(a.latitude);
+  const lat2 = toRad(b.latitude);
+  const dLon = toRad(b.longitude - a.longitude);
+  const y = Math.sin(dLon) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+  const degrees = (Math.atan2(y, x) * 180) / Math.PI;
+  return (degrees + 360) % 360;
+}
+
+/** Point `meters` away from `origin` along `bearingDeg`. Used to bias the camera ahead of the rider. */
+export function offsetCoordinate(origin: LatLng, bearingDeg: number, meters: number): LatLng {
+  const toRad = (v: number) => (v * Math.PI) / 180;
+  const toDeg = (v: number) => (v * 180) / Math.PI;
+  const angular = meters / 6371000;
+  const bearing = toRad(bearingDeg);
+  const lat1 = toRad(origin.latitude);
+  const lon1 = toRad(origin.longitude);
+  const lat2 = Math.asin(
+    Math.min(1, Math.sin(lat1) * Math.cos(angular) + Math.cos(lat1) * Math.sin(angular) * Math.cos(bearing)),
+  );
+  const lon2 =
+    lon1 +
+    Math.atan2(
+      Math.sin(bearing) * Math.sin(angular) * Math.cos(lat1),
+      Math.cos(angular) - Math.sin(lat1) * Math.sin(lat2),
+    );
+  return { latitude: toDeg(lat2), longitude: toDeg(lon2) };
+}
+
 function formatInstruction(type: string, modifier: string | undefined, road: string | undefined) {
   const roadText = road ? ` onto ${road}` : '';
   const mod = modifier?.replace(/_/g, ' ');

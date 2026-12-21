@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE, type Region } from 'react-native-maps';
 import type { LatLng } from '../services/location';
+import { offsetCoordinate } from '../services/routing';
 import { useTheme } from '../theme/tokens';
 
 export { GOOGLE_MAPS_KEY, hasGoogleKey } from '../config/maps';
@@ -12,52 +13,75 @@ const INITIAL_REGION: Region = {
   longitudeDelta: 0.03,
 };
 
+const LOOK_AHEAD_METERS = 55;
+const NAV_PITCH = 52;
+const NAV_ZOOM = 18;
+
 type Props = {
-  active: boolean;
+  mode: 'idle' | 'preview' | 'active';
   current?: LatLng | null;
   destination?: LatLng | null;
   route?: LatLng[];
   follow?: boolean;
-  onUserPan?: () => void;
+  heading?: number | null;
+  cameraDuration?: number;
+  onUserGesture?: () => void;
 };
+
+function normalizeBearing(value: number) {
+  return ((value % 360) + 360) % 360;
+}
 
 /** Real Google Maps surface. Activated by EXPO_PUBLIC_GOOGLE_MAPS_API_KEY. */
 export function GoogleMapView({
-  active,
+  mode,
   current = null,
   destination = null,
   route = [],
   follow = false,
-  onUserPan,
+  heading = 0,
+  cameraDuration = 900,
+  onUserGesture,
 }: Props) {
-  const { colors, map, mode } = useTheme();
+  const { colors, map, mode: themeMode } = useTheme();
   const mapRef = useRef<MapView | null>(null);
-  const style = useMemo(() => (mode === 'dark' ? DARK_STYLE : LIGHT_STYLE), [mode]);
+  const style = useMemo(() => (themeMode === 'dark' ? DARK_STYLE : LIGHT_STYLE), [themeMode]);
 
   useEffect(() => {
-    if (!follow || !current) return;
+    if (mode !== 'idle' || !follow || !current) return;
     mapRef.current?.animateToRegion(
       {
         latitude: current.latitude,
         longitude: current.longitude,
-        latitudeDelta: active ? 0.02 : 0.04,
-        longitudeDelta: active ? 0.014 : 0.03,
+        latitudeDelta: 0.04,
+        longitudeDelta: 0.03,
       },
       500,
     );
-  }, [active, current, follow]);
+  }, [current, follow, mode]);
 
   useEffect(() => {
-    if (!route.length) return;
+    if (mode !== 'preview' || route.length < 2) return;
     mapRef.current?.fitToCoordinates(route, {
-      edgePadding: { top: 120, right: 48, bottom: 140, left: 48 },
+      edgePadding: { top: 130, right: 40, bottom: 150, left: 40 },
       animated: true,
     });
-  }, [route]);
+  }, [mode, route]);
+
+  useEffect(() => {
+    if (mode !== 'active' || !follow || !current) return;
+    const bearing = normalizeBearing(heading ?? current.heading ?? 0);
+    const center = offsetCoordinate(current, bearing, LOOK_AHEAD_METERS);
+    mapRef.current?.animateCamera(
+      { center, heading: bearing, pitch: NAV_PITCH, zoom: NAV_ZOOM },
+      { duration: cameraDuration },
+    );
+  }, [cameraDuration, current, follow, heading, mode]);
 
   const initial = current
     ? { latitude: current.latitude, longitude: current.longitude, latitudeDelta: 0.04, longitudeDelta: 0.03 }
     : INITIAL_REGION;
+  const isActive = mode === 'active';
 
   return (
     <MapView
@@ -71,9 +95,13 @@ export function GoogleMapView({
       toolbarEnabled={false}
       showsUserLocation={false}
       showsMyLocationButton={false}
-      rotateEnabled={false}
-      pitchEnabled={false}
-      onPanDrag={() => onUserPan?.()}
+      rotateEnabled={isActive}
+      pitchEnabled={isActive}
+      scrollDuringRotateOrZoomEnabled
+      onPanDrag={() => onUserGesture?.()}
+      onRegionChange={(_, details) => {
+        if (details.isGesture) onUserGesture?.();
+      }}
     >
       {route.length > 1 && (
         <>

@@ -2,15 +2,20 @@ import { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, Polyline, UrlTile, type Region } from 'react-native-maps';
 import type { LatLng } from '../services/location';
+import { offsetCoordinate } from '../services/routing';
 import { useTheme } from '../theme/tokens';
 
+export type MapMode = 'idle' | 'preview' | 'active';
+
 type Props = {
-  active: boolean;
+  mode: MapMode;
   current: LatLng | null;
   destination?: LatLng | null;
   route?: LatLng[];
   follow?: boolean;
-  onUserPan?: () => void;
+  heading?: number | null;
+  cameraDuration?: number;
+  onUserGesture?: () => void;
 };
 
 const DEFAULT_REGION: Region = {
@@ -20,41 +25,74 @@ const DEFAULT_REGION: Region = {
   longitudeDelta: 0.03,
 };
 
-export function RealMap({ active, current, destination, route = [], follow = false, onUserPan }: Props) {
-  const { colors, map, mode } = useTheme();
+const LOOK_AHEAD_METERS = 55;
+const NAV_PITCH = 52;
+const NAV_ZOOM = 18;
+
+function normalizeBearing(value: number) {
+  return ((value % 360) + 360) % 360;
+}
+
+export function RealMap({
+  mode,
+  current,
+  destination = null,
+  route = [],
+  follow = false,
+  heading = 0,
+  cameraDuration = 900,
+  onUserGesture,
+}: Props) {
+  const { colors, map, mode: themeMode } = useTheme();
   const mapRef = useRef<MapView | null>(null);
   const tileUrl = useMemo(
     () =>
-      mode === 'dark'
+      themeMode === 'dark'
         ? 'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'
         : 'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
-    [mode],
+    [themeMode],
   );
 
+  // Idle: keep the rider centered without rotation.
   useEffect(() => {
-    if (!follow || !current) return;
+    if (mode !== 'idle' || !follow || !current) return;
     mapRef.current?.animateToRegion(
       {
         latitude: current.latitude,
         longitude: current.longitude,
-        latitudeDelta: active ? 0.02 : 0.04,
-        longitudeDelta: active ? 0.014 : 0.03,
+        latitudeDelta: 0.04,
+        longitudeDelta: 0.03,
       },
       500,
     );
-  }, [active, current, follow]);
+  }, [current, follow, mode]);
 
+  // Preview: frame the whole route before START.
   useEffect(() => {
-    if (!route.length) return;
+    if (mode !== 'preview' || route.length < 2) return;
     mapRef.current?.fitToCoordinates(route, {
-      edgePadding: { top: 120, right: 48, bottom: 140, left: 48 },
+      edgePadding: { top: 130, right: 40, bottom: 150, left: 40 },
       animated: true,
     });
-  }, [route]);
+  }, [mode, route]);
+
+  // Active: smooth native camera lock — GPS heading becomes map bearing,
+  // the camera is pitched, and its center is biased ahead of the rider so the
+  // puck sits lower-center with more road visible ahead.
+  useEffect(() => {
+    if (mode !== 'active' || !follow || !current) return;
+    const bearing = normalizeBearing(heading ?? current.heading ?? 0);
+    const center = offsetCoordinate(current, bearing, LOOK_AHEAD_METERS);
+    mapRef.current?.animateCamera(
+      { center, heading: bearing, pitch: NAV_PITCH, zoom: NAV_ZOOM },
+      { duration: cameraDuration },
+    );
+  }, [cameraDuration, current, follow, heading, mode]);
 
   const initial = current
     ? { latitude: current.latitude, longitude: current.longitude, latitudeDelta: 0.04, longitudeDelta: 0.03 }
     : DEFAULT_REGION;
+  const isActive = mode === 'active';
 
   return (
     <View style={StyleSheet.absoluteFill}>
@@ -68,9 +106,13 @@ export function RealMap({ active, current, destination, route = [], follow = fal
         toolbarEnabled={false}
         showsUserLocation={false}
         showsMyLocationButton={false}
-        rotateEnabled={false}
-        pitchEnabled={false}
-        onPanDrag={() => onUserPan?.()}
+        rotateEnabled={isActive}
+        pitchEnabled={isActive}
+        scrollDuringRotateOrZoomEnabled
+        onPanDrag={() => onUserGesture?.()}
+        onRegionChange={(_, details) => {
+          if (details.isGesture) onUserGesture?.();
+        }}
       >
         <UrlTile urlTemplate={tileUrl} maximumZ={19} tileSize={256} />
         {route.length > 1 && (

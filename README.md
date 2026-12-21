@@ -9,7 +9,7 @@ The whole UI is controllable with the four bike buttons: **Up, Down, Enter, Back
 | Route | What it is |
 | --- | --- |
 | `/` | Landing dashboard — live-location map, Where to? / Home / Work / Call, recent media, Ask AI + More dock |
-| `/navigation` | Active route — live turn banner, ETA / distance / arrival / speed HUD, media transport, Stop |
+| `/navigation` | Route preview (full route + START) then active turn-by-turn — pitched/rotated camera, turn banner, ETA / distance / speed, EXIT |
 | `/more` | Six-row menu — Ask AI, Phone, Home, Office, Settings, Donate |
 | `/settings` | Theme, Helmet Audio, Voice Wake Word, Visor Contrast, Units, Controller |
 | `/controller` | HID listening status, last key received, on-screen test pad, key map |
@@ -56,6 +56,8 @@ If your remote sends something different (e.g. `KeyW` / `KeyS`), add the key to 
 - `Back` is consumed by the topmost scope (overlays close first, otherwise the screen navigates back).
 - Overlays register at priority `10`, so destination search and the assistant take over the buttons while open.
 - In destination search, `Enter` on the empty search field focuses it for touch/keyboard typing, then submits the first result once a query exists. `Home` and `Work` can be saved once and used without typing.
+- On the route preview, `Enter` on **START** begins active navigation; on the active screen, **EXIT** stops it and **RECENTER** appears whenever a pan/pinch breaks follow mode.
+- The **SIM** control toggles Simulate Ride without leaving the focus model.
 - Settings → Helmet Audio has a mode: `Enter` enters volume mode, then `Up`/`Down` change volume and `Back` leaves the mode.
 
 The highlighted item gets a 3px primary-colour ring, a glow, and a haptic tick on each button press. Touching an item focuses it before pressing it, so touch and HID share one selection model.
@@ -67,6 +69,18 @@ The highlighted item gets a 3px primary-colour ring, a glow, and a haptic tick o
 - Routes and turn steps come from [OSRM](https://project-osrm.org/) (`https://router.project-osrm.org`), including distance, duration, geometry, and maneuver instructions.
 - The default map is `react-native-maps` with CARTO dark/light OSM tiles. Light/dark palettes, route halo, destination pin, and the navigation puck follow `design/DESIGN.md`.
 - Home and Work are stored locally with AsyncStorage via Zustand; tapping an unset shortcut opens search and saves the chosen place.
+- Selecting a destination shows a **route preview**: the whole OSRM polyline is framed, with total ETA/distance and a large START button.
+- START switches to **active navigation**: the native camera smoothly animates to the GPS position, rotates to the rider's bearing/course, tilts to ~52°, zooms to 18, and biases its center ~55 m ahead so the puck sits lower-center with the road ahead visible. A fixed arrow marks the heading.
+- The next turn banner advances when the live (or simulated) position comes within 30 m of each OSRM step coordinate, with a live distance-to-turn countdown. Remaining distance/ETA and speed update continuously.
+- Any user pan or pinch (`onRegionChange` with `isGesture`, or `onPanDrag`) pauses auto-follow and reveals a large RECENTER button.
+
+### Map engine check
+
+`react-native-maps` 1.29.11 already supports what this needs natively: `Camera.heading` and `Camera.pitch`, plus `animateCamera(camera, { duration })` for smooth interpolation. `onRegionChange` reports `details.isGesture` on Google Maps (the Android provider), so manual gestures can be separated from app-driven camera moves. No MapLibre switch is necessary; both the OSM/CARTO surface and the optional Google surface use the same camera controller.
+
+### Simulate Ride
+
+In active navigation, tap **SIM** (or focus it with the bike buttons). The puck is moved along the OSRM route geometry at a constant 12 m/s, deriving its bearing from each segment, so camera rotation, tilt, recenter, and turn-banner advancement can all be checked at your desk. Live GPS is suspended while the toggle is on; tap SIM again to resume real location.
 
 These are public demo endpoints and are rate-limited. They are fine for a prototype, but a production app should use a hosted/geocoding provider with an API key and a usage agreement. An internet connection is required for search and routing; the map tiles and the last known position are the only things visible offline.
 
