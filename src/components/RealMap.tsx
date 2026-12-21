@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, Polyline, UrlTile, type Region } from 'react-native-maps';
 import type { LatLng } from '../services/location';
-import { offsetCoordinate } from '../services/routing';
+import { bearingBetween, offsetCoordinate } from '../services/routing';
 import { useTheme } from '../theme/tokens';
 
 export type MapMode = 'idle' | 'preview' | 'active';
@@ -45,6 +45,7 @@ export function RealMap({
 }: Props) {
   const { colors, map, mode: themeMode } = useTheme();
   const mapRef = useRef<MapView | null>(null);
+  const lastHeadingRef = useRef(0);
   const tileUrl = useMemo(
     () =>
       themeMode === 'dark'
@@ -53,19 +54,15 @@ export function RealMap({
     [themeMode],
   );
 
-  // Idle: keep the rider centered without rotation.
+  // Idle: keep the rider centered. Rotate the map to device/route heading so
+  // it is not static, but keep north-up until we have a real signal.
   useEffect(() => {
     if (mode !== 'idle' || !follow || !current) return;
-    mapRef.current?.animateToRegion(
-      {
-        latitude: current.latitude,
-        longitude: current.longitude,
-        latitudeDelta: 0.04,
-        longitudeDelta: 0.03,
-      },
-      500,
-    );
-  }, [current, follow, mode]);
+    const hasSignal = (current.speed ?? 0) > 1 || (heading ?? 0) !== 0;
+    const bearing = hasSignal ? normalizeBearing(heading ?? current.heading ?? 0) : 0;
+    if (hasSignal) lastHeadingRef.current = bearing;
+    mapRef.current?.animateCamera({ center: current, heading: bearing, pitch: 0, zoom: 15 }, { duration: 500 });
+  }, [current, follow, heading, mode]);
 
   // Preview: frame the whole route before START.
   useEffect(() => {
@@ -102,6 +99,7 @@ export function RealMap({
         }}
         style={StyleSheet.absoluteFill}
         initialRegion={initial}
+        mapType="none"
         showsCompass={false}
         toolbarEnabled={false}
         showsUserLocation={false}

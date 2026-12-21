@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Keyboard, Text, View } from 'react-native';
 import { AiOverlay } from '../src/components/AiOverlay';
 import { AppShell } from '../src/components/AppShell';
 import { AppsView } from '../src/components/AppsView';
@@ -12,7 +12,8 @@ import { MapSurface } from '../src/components/MapSurface';
 import { MediaCard } from '../src/components/MediaCard';
 import { QuickActions } from '../src/components/QuickActions';
 import { useFocusScope } from '../src/input/useFocusScope';
-import { getCurrentLocation, watchLocation } from '../src/services/location';
+import { getCurrentLocation, isMeaningfulHeading, watchHeading, watchLocation } from '../src/services/location';
+import { bearingBetween } from '../src/services/routing';
 import type { PlaceResult } from '../src/services/routing';
 import { useAppStore } from '../src/store/appStore';
 import { useNavigationStore } from '../src/store/navigationStore';
@@ -43,19 +44,36 @@ export default function LandingScreen() {
   const [appsOpen, setAppsOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [heading, setHeading] = useState(0);
+  const lastCoordRef = useRef<{ latitude: number; longitude: number } | null>(null);
 
   useEffect(() => {
     getCurrentLocation()
       .then((coord) => {
+        lastCoordRef.current = coord;
         setCurrent(coord);
+        if (isMeaningfulHeading(coord.heading)) setHeading(coord.heading);
         setLocationError(null);
       })
       .catch((error) => {
         setLocationError(error instanceof Error ? error.message : 'Location unavailable');
       });
-    const stop = watchLocation(setCurrent, () => undefined);
+    const stop = watchLocation((coord) => {
+      const prev = lastCoordRef.current;
+      const moved = prev ? bearingBetween(prev, coord) : null;
+      lastCoordRef.current = coord;
+      if (isMeaningfulHeading(coord.heading) && (coord.speed ?? 0) > 1) setHeading(coord.heading);
+      else if (moved != null && (coord.speed ?? 0) > 1) setHeading(moved);
+      setCurrent(coord);
+    }, () => undefined);
     return stop;
   }, [setCurrent]);
+
+  // Compass fallback keeps the map aligned to phone direction when GPS course is unavailable.
+  useEffect(() => watchHeading((next) => {
+    const speed = useNavigationStore.getState().current?.speed ?? 0;
+    if (speed <= 1) setHeading(next);
+  }), []);
 
   const goToPlace = (place: PlaceResult, rememberAs?: 'home' | 'work') => {
     setDestination(place.name, place.subtitle, place.coordinate);
@@ -84,7 +102,7 @@ export default function LandingScreen() {
   const focus = useFocusScope({
     id: 'landing',
     priority: 0,
-    order: appsOpen ? APPS_ORDER : BASE_ORDER,
+    order: showDestination ? [] : appsOpen ? APPS_ORDER : BASE_ORDER,
     initial: 'where-to',
     onEnter: (id) => {
       switch (id) {
@@ -126,7 +144,7 @@ export default function LandingScreen() {
             borderColor: colors.outlineVariant,
           }}
         >
-          <MapSurface mode="idle" current={current} follow />
+          <MapSurface mode="idle" current={current} follow heading={heading} />
           <View style={{ position: 'absolute', right: spacing.sm, bottom: spacing.sm, zIndex: 10 }}>
             <Focusable
               id="recenter"
@@ -158,10 +176,15 @@ export default function LandingScreen() {
 
           {showDestination && (
             <DestinationOverlay
-              onClose={() => { setShowDestination(false); setSaveAs(null); }}
+              onClose={() => {
+                Keyboard.dismiss();
+                setShowDestination(false);
+                setSaveAs(null);
+              }}
               onPick={(place) => goToPlace(place, saveAs ?? undefined)}
               saveAs={saveAs}
               initialQuery={destinationQuery}
+              autoFocus
             />
           )}
           {showAi && (
@@ -184,15 +207,17 @@ export default function LandingScreen() {
           )}
         </View>
 
-        <QuickActions
-          focus={focus}
-          onWhereTo={() => { setSaveAs(null); setDestinationQuery(''); setShowDestination(true); }}
-          onHome={() => startSaved('home')}
-          onWork={() => startSaved('work')}
-          onCall={() => setShowCall(true)}
-          homeLabel={homePlace?.name ?? 'Set Home'}
-          workLabel={workPlace?.name ?? 'Set Work'}
-        />
+        {!showDestination && (
+          <QuickActions
+            focus={focus}
+            onWhereTo={() => { setSaveAs(null); setDestinationQuery(''); setShowDestination(true); }}
+            onHome={() => startSaved('home')}
+            onWork={() => startSaved('work')}
+            onCall={() => setShowCall(true)}
+            homeLabel={homePlace?.name ?? 'Set Home'}
+            workLabel={workPlace?.name ?? 'Set Work'}
+          />
+        )}
 
         <View style={{ flexShrink: 0 }}>
           {appsOpen ? (

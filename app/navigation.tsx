@@ -188,7 +188,26 @@ export default function NavigationScreen() {
   const activeDistance = progress?.meters ?? route?.distanceMeters ?? 0;
   const activeDuration = progress?.seconds ?? route?.durationSeconds ?? 0;
   const speed = formatSpeed(current?.speed, units);
-  const riderHeading = current?.heading ?? 0;
+  const routeBearing = useMemo(() => {
+    if (!route || !current || route.coordinates.length < 2) return null;
+    let nearestIndex = 0;
+    let nearest = Infinity;
+    route.coordinates.forEach((point, index) => {
+      const d = distanceMeters(current, point);
+      if (d < nearest) {
+        nearest = d;
+        nearestIndex = index;
+      }
+    });
+    const next = route.coordinates[Math.min(nearestIndex + 1, route.coordinates.length - 1)];
+    const prev = route.coordinates[Math.max(nearestIndex - 1, 0)];
+    const target = next && (next.latitude !== current.latitude || next.longitude !== current.longitude) ? next : prev;
+    if (!target) return null;
+    return bearingBetween(current, target);
+  }, [current, route]);
+  const gpsHeading =
+    current?.heading != null && current.heading >= 0 && (current.speed ?? 0) > 1 ? current.heading : null;
+  const riderHeading = gpsHeading ?? routeBearing ?? current?.heading ?? 0;
 
   const startNavigation = useCallback(() => {
     setPhase('active');

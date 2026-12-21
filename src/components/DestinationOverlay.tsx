@@ -13,9 +13,17 @@ type Props = {
   onPick: (place: PlaceResult) => void;
   saveAs?: 'home' | 'work' | null;
   initialQuery?: string;
+  /** Opens keyboard/focus immediately when launched from a primary search action. */
+  autoFocus?: boolean;
 };
 
-export function DestinationOverlay({ onClose, onPick, saveAs = null, initialQuery = '' }: Props) {
+export function DestinationOverlay({
+  onClose,
+  onPick,
+  saveAs = null,
+  initialQuery = '',
+  autoFocus = false,
+}: Props) {
   const { colors } = useTheme();
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [query, setQuery] = useState(initialQuery);
@@ -24,6 +32,7 @@ export function DestinationOverlay({ onClose, onPick, saveAs = null, initialQuer
   const [error, setError] = useState<string | null>(null);
   const [near, setNear] = useState<LatLng | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [hasFocus, setHasFocus] = useState(autoFocus);
   const setTextEditing = useAppStore((s) => s.setTextEditing);
   const homePlace = useAppStore((s) => s.homePlace);
   const workPlace = useAppStore((s) => s.workPlace);
@@ -31,6 +40,12 @@ export function DestinationOverlay({ onClose, onPick, saveAs = null, initialQuer
   useEffect(() => {
     getCurrentLocation().then(setNear).catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    if (!autoFocus) return;
+    const timer = setTimeout(() => inputRef.current?.focus(), 60);
+    return () => clearTimeout(timer);
+  }, [autoFocus]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -66,7 +81,9 @@ export function DestinationOverlay({ onClose, onPick, saveAs = null, initialQuer
     return items;
   }, [colors.primary, colors.secondary, homePlace, workPlace]);
 
-  const order = ['dest-search', ...savedItems.map((i) => i.id), ...results.map((r) => `res-${r.id}`), 'dest-close'];
+  // Show saved shortcuts only when not actively typing a search.
+  const showSaved = query.trim().length === 0;
+  const order = ['dest-search', ...(showSaved ? savedItems.map((i) => i.id) : []), ...results.map((r) => `res-${r.id}`), 'dest-close'];
 
   const submitSearch = async () => {
     const trimmed = query.trim();
@@ -137,128 +154,151 @@ export function DestinationOverlay({ onClose, onPick, saveAs = null, initialQuer
     <View
       style={{
         position: 'absolute',
-        top: spacing.sm,
-        left: spacing.sm,
-        right: spacing.sm,
-        zIndex: 20,
-        borderRadius: radius.lg,
-        backgroundColor: colors.surfaceContainerHigh,
-        borderWidth: 1,
-        borderColor: colors.success,
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: 30,
+        backgroundColor: colors.surface,
         padding: spacing.md,
         gap: spacing.sm,
-        maxHeight: '92%',
       }}
     >
       <View style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'center' }}>
         <Focusable
           id="dest-search"
-          focus={scope}
-          onPress={() => inputRef.current?.focus()}
-          style={{
-            flex: 1,
-            minHeight: 40,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: spacing.sm,
-            paddingHorizontal: spacing.md,
-            paddingVertical: spacing.xs,
-            backgroundColor: colors.surfaceContainer,
-            borderColor: colors.outlineVariant,
-            borderRadius: radius.full,
-          }}
-        >
-          <MaterialIcons name="search" size={20} color={colors.success} />
-          <TextInput
-            ref={inputRef}
-            value={query}
-            onChangeText={setQuery}
-            returnKeyType="search"
-            onSubmitEditing={() => void submitSearch()}
-            placeholder={saveAs ? `Search to save ${saveAs}` : 'Search destination'}
-            placeholderTextColor={colors.onSurfaceVariant}
-            onFocus={() => setTextEditing(true)}
-            onBlur={() => setTextEditing(false)}
-            style={[type.bodySm, { flex: 1, color: colors.onSurface, padding: 0 }]}
-          />
-          {(loading || submitting) && <ActivityIndicator size="small" color={colors.primary} />}
-        </Focusable>
-        <Focusable
-          id="dest-close"
-          focus={scope}
-          onPress={onClose}
-          accessibilityLabel="Close destination search"
-          radius={radius.full}
-          style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceContainer, borderColor: colors.outlineVariant }}
-        >
-          <MaterialIcons name="close" size={20} color={colors.onSurfaceVariant} />
-        </Focusable>
-      </View>
-
-      <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ flexGrow: 0 }}>
-        <View style={{ flexDirection: 'row', gap: spacing.xs }}>
-          {savedItems.map((item) => (
-          <Focusable
-            key={item.id}
-            id={item.id}
             focus={scope}
-            onPress={() => {
-              if (item.place) {
-                onPick({ id: item.place.id, name: item.place.name, subtitle: item.place.subtitle ?? item.label, coordinate: { latitude: item.place.latitude, longitude: item.place.longitude } });
-              } else {
-                setQuery(saveAs === item.label.toLowerCase() ? '' : item.label);
-                inputRef.current?.focus();
-              }
-            }}
+            onPress={() => inputRef.current?.focus()}
             style={{
               flex: 1,
               minHeight: 52,
               flexDirection: 'row',
               alignItems: 'center',
               gap: spacing.sm,
-              padding: spacing.sm,
+              paddingHorizontal: spacing.md,
+              paddingVertical: spacing.sm,
               backgroundColor: colors.surfaceContainer,
               borderColor: colors.outlineVariant,
+              borderRadius: radius.full,
             }}
           >
-            <MaterialIcons name={item.icon} size={22} color={item.color} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={[type.labelLg, { color: colors.onSurface }]}>{item.label}</Text>
-              <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
-                {item.place?.name ?? (saveAs === item.label.toLowerCase() ? 'Search to save' : 'Not set')}
-              </Text>
-            </View>
+            <MaterialIcons name="search" size={22} color={colors.success} />
+            <TextInput
+              ref={inputRef}
+              value={query}
+              onChangeText={setQuery}
+              returnKeyType="search"
+              autoFocus={autoFocus}
+              showSoftInputOnFocus
+              onSubmitEditing={() => void submitSearch()}
+              placeholder={saveAs ? `Search to save ${saveAs}` : 'Search destination'}
+              placeholderTextColor={colors.onSurfaceVariant}
+              onFocus={() => {
+                setHasFocus(true);
+                setTextEditing(true);
+              }}
+              onBlur={() => {
+                setHasFocus(false);
+                setTextEditing(false);
+              }}
+              style={[type.bodyMd, { flex: 1, color: colors.onSurface, padding: 0 }]}
+            />
+            {(loading || submitting) && <ActivityIndicator size="small" color={colors.primary} />}
           </Focusable>
-          ))}
+          <Focusable
+            id="dest-close"
+            focus={scope}
+            onPress={() => {
+              inputRef.current?.blur();
+              setTextEditing(false);
+              onClose();
+            }}
+            accessibilityLabel="Close destination search"
+            radius={radius.full}
+            style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceContainer, borderColor: colors.outlineVariant }}
+          >
+            <MaterialIcons name="close" size={22} color={colors.onSurfaceVariant} />
+          </Focusable>
         </View>
 
-        {!!error && <Text style={[type.bodySm, { color: colors.error }]}>{error}</Text>}
+        {hasFocus && query.trim().length === 0 && !saveAs && (
+          <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>
+            Search places, addresses, or destinations.
+          </Text>
+        )}
 
-        {results.map((result) => (
-          <Focusable
-            key={result.id}
-            id={`res-${result.id}`}
-            focus={scope}
-            onPress={() => onPick(result)}
-            style={{
-              minHeight: 48,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: spacing.sm,
-              paddingHorizontal: spacing.sm,
-              paddingVertical: spacing.xs,
-              backgroundColor: colors.surfaceContainer,
-              borderColor: colors.outlineVariant,
-            }}
-          >
-            <MaterialIcons name="place" size={20} color={colors.onSurfaceVariant} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={[type.labelLg, { color: colors.onSurface }]} numberOfLines={1}>{result.name}</Text>
-              <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]} numberOfLines={1}>{result.subtitle}</Text>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="none"
+          showsVerticalScrollIndicator={false}
+          style={{ flex: 1, minHeight: 0 }}
+          contentContainerStyle={{ gap: spacing.xs, paddingBottom: spacing.xs }}
+        >
+          {showSaved && (
+            <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+              {savedItems.map((item) => (
+                <Focusable
+                  key={item.id}
+                  id={item.id}
+                  focus={scope}
+                  onPress={() => {
+                    if (item.place) {
+                      onPick({ id: item.place.id, name: item.place.name, subtitle: item.place.subtitle ?? item.label, coordinate: { latitude: item.place.latitude, longitude: item.place.longitude } });
+                    } else {
+                      setQuery('');
+                      inputRef.current?.focus();
+                    }
+                  }}
+                  style={{
+                    flex: 1,
+                    minHeight: 56,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: spacing.sm,
+                    padding: spacing.sm,
+                    backgroundColor: colors.surfaceContainer,
+                    borderColor: colors.outlineVariant,
+                  }}
+                >
+                  <MaterialIcons name={item.icon} size={22} color={item.color} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[type.labelLg, { color: colors.onSurface }]}>{item.label}</Text>
+                    <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
+                      {item.place?.name ?? (saveAs === item.label.toLowerCase() ? 'Search to save' : 'Not set')}
+                    </Text>
+                  </View>
+                </Focusable>
+              ))}
             </View>
-          </Focusable>
-        ))}
-      </ScrollView>
+          )}
+
+          {!!error && <Text style={[type.bodySm, { color: colors.error }]}>{error}</Text>}
+
+          {results.map((result) => (
+            <Focusable
+              key={result.id}
+              id={`res-${result.id}`}
+              focus={scope}
+              onPress={() => onPick(result)}
+              style={{
+                minHeight: 56,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: spacing.sm,
+                paddingHorizontal: spacing.sm,
+                paddingVertical: spacing.sm,
+                backgroundColor: colors.surfaceContainer,
+                borderColor: colors.outlineVariant,
+              }}
+            >
+              <MaterialIcons name="place" size={20} color={colors.onSurfaceVariant} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[type.labelLg, { color: colors.onSurface }]} numberOfLines={1}>{result.name}</Text>
+                <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]} numberOfLines={1}>{result.subtitle}</Text>
+              </View>
+            </Focusable>
+          ))}
+        </ScrollView>
     </View>
   );
 }

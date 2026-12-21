@@ -2,6 +2,10 @@ import * as Location from 'expo-location';
 
 export type LatLng = { latitude: number; longitude: number; speed?: number | null; heading?: number | null };
 
+export function isMeaningfulHeading(value: number | null | undefined): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
 export async function requestLocationPermission() {
   const existing = await Location.getForegroundPermissionsAsync();
   if (existing.granted) return existing;
@@ -30,9 +34,9 @@ export function watchLocation(onLocation: (coord: LatLng) => void, onError?: (er
       if (cancelled) return;
       subscription = await Location.watchPositionAsync(
         {
-          accuracy: Location.Accuracy.Balanced,
-          timeInterval: 3000,
-          distanceInterval: 10,
+          accuracy: Location.Accuracy.Highest,
+          timeInterval: 1000,
+          distanceInterval: 5,
         },
         (position) => onLocation(toLatLng(position)),
       );
@@ -42,6 +46,36 @@ export function watchLocation(onLocation: (coord: LatLng) => void, onError?: (er
       }
     } catch (error) {
       onError?.(error);
+    }
+  })();
+
+  return () => {
+    cancelled = true;
+    subscription?.remove();
+  };
+}
+
+/** Compass heading is a desk-test fallback when GPS speed/course is unavailable. */
+export function watchHeading(onHeading: (heading: number) => void) {
+  let subscription: Location.LocationSubscription | null = null;
+  let cancelled = false;
+
+  void (async () => {
+    try {
+      const permission = await requestLocationPermission();
+      if (!permission.granted || cancelled) return;
+      subscription = await Location.watchHeadingAsync((heading) => {
+        const value = isMeaningfulHeading(heading.trueHeading)
+          ? heading.trueHeading
+          : heading.magHeading;
+        if (Number.isFinite(value)) onHeading((value + 360) % 360);
+      });
+      if (cancelled) {
+        subscription.remove();
+        subscription = null;
+      }
+    } catch {
+      // Optional: heading is best-effort.
     }
   })();
 

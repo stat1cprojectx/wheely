@@ -39,7 +39,7 @@ export async function searchPlaces(query: string, near?: LatLng): Promise<PlaceR
     q: trimmed,
     format: 'jsonv2',
     addressdetails: '1',
-    limit: '5',
+    limit: '8',
   });
   if (near) {
     // Bias around current position (rough 0.5 deg box).
