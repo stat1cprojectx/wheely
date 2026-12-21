@@ -14,12 +14,14 @@ import type { LatLng } from '../services/location';
 import { bearingBetween, createRiderArrowRing, offsetCoordinate } from '../services/routing';
 import { useTheme } from '../theme/tokens';
 
-export type MapMode = 'idle' | 'preview' | 'active';
+export type MapMode = 'idle' | 'preview' | 'active' | 'complete';
 
 type Props = {
   mode: MapMode;
   current?: LatLng | null;
   destination?: LatLng | null;
+  origin?: LatLng | null;
+  arrivedPin?: boolean;
   route?: LatLng[];
   traveledRoute?: LatLng[];
   remainingRoute?: LatLng[];
@@ -56,11 +58,25 @@ function lineFeatures(coordinates: LatLng[]) {
     : [];
 }
 
+function pointsBounds(points: LatLng[]): LngLatBounds | null {
+  if (points.length === 0) return null;
+  const longitudes = points.map((point) => point.longitude);
+  const latitudes = points.map((point) => point.latitude);
+  return [
+    Math.min(...longitudes),
+    Math.min(...latitudes),
+    Math.max(...longitudes),
+    Math.max(...latitudes),
+  ];
+}
+
 /** OpenStreetMap vector basemap via OpenFreeMap — no API key, no Google. */
 export function MapLibreMap({
   mode,
   current = null,
   destination = null,
+  origin = null,
+  arrivedPin = false,
   route = [],
   traveledRoute = [],
   remainingRoute = [],
@@ -165,6 +181,22 @@ export function MapLibreMap({
       duration: cameraDuration,
     });
   }, [cameraDuration, mode, routeBounds, styleLoaded]);
+
+  // Complete: frame the destination pin, the road rider, and the start together.
+  const completeBounds = useMemo(
+    () =>
+      pointsBounds(
+        [origin, current, destination].filter((point): point is LatLng => !!point),
+      ),
+    [current, destination, origin],
+  );
+  useEffect(() => {
+    if (!styleLoaded || mode !== 'complete' || !completeBounds) return;
+    cameraRef.current?.fitBounds(completeBounds, {
+      padding: { top: 140, right: 48, bottom: 170, left: 48 },
+      duration: cameraDuration,
+    });
+  }, [cameraDuration, completeBounds, mode, styleLoaded]);
 
   // Active: pitch/rotate and bias the center ahead so the road is visible.
   useEffect(() => {
@@ -275,18 +307,29 @@ export function MapLibreMap({
             />
           </GeoJSONSource>
         )}
+        {origin && (
+          <Marker id="wheely-origin" lngLat={[origin.longitude, origin.latitude]} anchor="center">
+            <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: colors.success, borderWidth: 4, borderColor: colors.onSurface }} />
+          </Marker>
+        )}
         {destination && (
           <Marker id="wheely-destination" lngLat={[destination.longitude, destination.latitude]} anchor="center">
             <View
               style={{
-                width: 20,
-                height: 20,
-                borderRadius: 10,
-                backgroundColor: colors.primary,
-                borderWidth: 3,
-                borderColor: colors.onPrimary,
+                width: arrivedPin ? 40 : 20,
+                height: arrivedPin ? 40 : 20,
+                borderRadius: arrivedPin ? 20 : 10,
+                backgroundColor: arrivedPin ? colors.error : colors.primary,
+                borderWidth: arrivedPin ? 4 : 3,
+                borderColor: arrivedPin ? colors.onError : colors.onPrimary,
+                alignItems: 'center',
+                justifyContent: 'center',
               }}
-            />
+            >
+              {arrivedPin && (
+                <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.onError }} />
+              )}
+            </View>
           </Marker>
         )}
         {current && !isActive && (

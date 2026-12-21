@@ -5,6 +5,7 @@ import { Text, View } from 'react-native';
 import { AiOverlay } from '../src/components/AiOverlay';
 import { AppShell } from '../src/components/AppShell';
 import { AppsView } from '../src/components/AppsView';
+import { DestinationOverlay } from '../src/components/DestinationOverlay';
 import { Dock } from '../src/components/Dock';
 import { Focusable } from '../src/components/Focusable';
 import { MapSurface } from '../src/components/MapSurface';
@@ -28,19 +29,21 @@ import { useAppStore } from '../src/store/appStore';
 import { useNavigationStore } from '../src/store/navigationStore';
 import { radius, spacing, type, useTheme } from '../src/theme/tokens';
 
-const PREVIEW_ORDER = ['start', 'play', 'ask-ai', 'more'];
+type Phase = 'preview' | 'active' | 'complete';
+type SearchKind = 'origin' | 'destination';
+
+const PREVIEW_ORDER = ['change-origin', 'change-destination', 'start', 'play', 'ask-ai', 'more'];
 const ACTIVE_ORDER = ['exit', 'voice', 'simulate', 'prev', 'play', 'next', 'ask-ai', 'more'];
 const ACTIVE_UNFOLLOW_ORDER = ['recenter', 'exit', 'voice', 'simulate', 'prev', 'play', 'next', 'ask-ai', 'more'];
-const ARRIVED_ORDER = ['voice', 'prev', 'play', 'next', 'ask-ai', 'more'];
+const COMPLETE_ORDER = ['ive-arrived', 'search-again', 'ask-ai', 'more'];
 const APPS_ORDER_PREVIEW = ['start', 'apps-home', 'apps-alex', 'apps-coffee', 'apps-podcasts', 'apps-settings', 'ask-ai', 'more'];
 const APPS_ORDER_ACTIVE = ['exit', 'apps-home', 'apps-alex', 'apps-coffee', 'apps-podcasts', 'apps-settings', 'ask-ai', 'more'];
-const APPS_ORDER_ARRIVED = ['apps-home', 'apps-alex', 'apps-coffee', 'apps-podcasts', 'apps-settings', 'ask-ai', 'more'];
+const APPS_ORDER_COMPLETE = ['ive-arrived', 'apps-home', 'apps-alex', 'apps-coffee', 'apps-podcasts', 'apps-settings', 'ask-ai', 'more'];
 
 const SIM_TICK_MS = 120;
 const TURN_ADVANCE_METERS = 30;
 const ARRIVAL_METERS = 15;
 const ROUTE_HEADING_MAX_DISTANCE = 25;
-const ARRIVED_DELAY_MS = 900;
 
 function parseCoord(value: string | number | null | undefined) {
   if (value == null || value === '') return Number.NaN;
@@ -53,6 +56,7 @@ export default function NavigationScreen() {
   const params = useLocalSearchParams<{ destination?: string; lat?: string; lon?: string }>();
   const { colors } = useTheme();
   const units = useAppStore((s) => s.units);
+  const setDestination = useAppStore((s) => s.setDestination);
   const destinationName = useAppStore((s) => s.destination);
   const destinationSubtitle = useAppStore((s) => s.destinationSubtitle);
   const savedDestinationLat = useAppStore((s) => s.destinationLatitude);
@@ -70,7 +74,12 @@ export default function NavigationScreen() {
   const follow = useNavigationStore((s) => s.follow);
   const setFollow = useNavigationStore((s) => s.setFollow);
 
-  const [phase, setPhase] = useState<'preview' | 'active' | 'arrived'>('preview');
+  const [phase, setPhase] = useState<Phase>('preview');
+  const [search, setSearch] = useState<SearchKind | null>(null);
+  const [origin, setOrigin] = useState<{ coordinate: LatLng; name: string } | null>(null);
+  const [selectedDestination, setSelectedDestination] = useState<PlaceResult | null>(null);
+  const [finished, setFinished] = useState(false);
+  const [resumeDistance, setResumeDistance] = useState<number | null>(null);
   const [simulating, setSimulating] = useState(false);
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [appsOpen, setAppsOpen] = useState(false);
@@ -78,29 +87,24 @@ export default function NavigationScreen() {
   const [playing, setPlaying] = useState(true);
   const [voiceOn, setVoiceOn] = useState(true);
   const isPreview = phase === 'preview';
-  const arrived = phase === 'arrived';
+  const complete = phase === 'complete';
   const lastCoordRef = useRef<LatLng | null>(null);
   const routedFor = useRef<string | null>(null);
   const simDistanceRef = useRef(0);
   const arrivalRef = useRef(false);
 
-  const destinationLat = parseCoord(params.lat ?? savedDestinationLat);
-  const destinationLon = parseCoord(params.lon ?? savedDestinationLon);
-  const hasDestinationCoords = Number.isFinite(destinationLat) && Number.isFinite(destinationLon);
-  const destination = destinationName ?? params.destination ?? 'Destination';
-
-  const destinationPlace = useMemo<PlaceResult | null>(
-    () =>
-      hasDestinationCoords
-        ? {
-            id: 'destination',
-            name: destination,
-            subtitle: destinationSubtitle ?? 'Selected destination',
-            coordinate: { latitude: destinationLat, longitude: destinationLon },
-          }
-        : null,
-    [destination, destinationLat, destinationLon, destinationSubtitle, hasDestinationCoords],
-  );
+  const destinationPlace = useMemo<PlaceResult | null>(() => {
+    const lat = selectedDestination?.coordinate.latitude ?? parseCoord(params.lat ?? savedDestinationLat);
+    const lon = selectedDestination?.coordinate.longitude ?? parseCoord(params.lon ?? savedDestinationLon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    return {
+      id: selectedDestination?.id ?? 'destination',
+      name: selectedDestination?.name ?? destinationName ?? params.destination ?? 'Destination',
+      subtitle: selectedDestination?.subtitle ?? destinationSubtitle ?? 'Selected destination',
+      coordinate: { latitude: lat, longitude: lon },
+    };
+  }, [destinationName, destinationSubtitle, params.destination, params.lat, params.lon, savedDestinationLat, savedDestinationLon, selectedDestination]);
+  const destination = destinationPlace?.name ?? 'Destination';
 
   const applyLocation = useCallback(
     (coord: LatLng) => {
@@ -113,9 +117,10 @@ export default function NavigationScreen() {
     [setCurrent],
   );
 
-  // Live GPS is ignored while Simulate Ride is driving the puck.
+  // Live GPS is ignored while Simulate Ride drives the puck, while a custom
+  // start is being explored, and after arrival so the finished pins stay put.
   useEffect(() => {
-    if (simulating) return;
+    if (simulating || origin || resumeDistance !== null || phase === 'complete') return;
     getCurrentLocation()
       .then(applyLocation)
       .catch((e) => setError(e instanceof Error ? e.message : 'Location unavailable'));
@@ -123,26 +128,28 @@ export default function NavigationScreen() {
       setError(e instanceof Error ? e.message : 'Location unavailable'),
     );
     return stop;
-  }, [applyLocation, setError, simulating]);
+  }, [applyLocation, origin, phase, resumeDistance, setError, simulating]);
 
+  const desiredOrigin = origin?.coordinate ?? current;
   useEffect(() => {
-    if (!current || !destinationPlace) return;
-    const key = `${destinationLat},${destinationLon}`;
+    if (!desiredOrigin || !destinationPlace || arrivalRef.current) return;
+    const key = `${desiredOrigin.latitude.toFixed(6)},${desiredOrigin.longitude.toFixed(6)}->${destinationPlace.coordinate.latitude.toFixed(6)},${destinationPlace.coordinate.longitude.toFixed(6)}`;
     if (routedFor.current === key) return;
     routedFor.current = key;
     setLoading(true);
-    fetchRoute(current, destinationPlace)
+    fetchRoute(desiredOrigin, destinationPlace)
       .then(setRoute)
       .catch((e) => {
         routedFor.current = null;
         setError(e instanceof Error ? e.message : 'Route failed');
       });
-  }, [current, destinationLat, destinationLon, destinationPlace, setError, setLoading, setRoute]);
+  }, [desiredOrigin, destinationPlace, setError, setLoading, setRoute]);
 
   useEffect(() => {
     setActiveStepIndex(route && route.steps.length > 1 ? 1 : 0);
     simDistanceRef.current = 0;
     arrivalRef.current = false;
+    setResumeDistance(null);
   }, [route]);
 
   // OSRM step coordinates are the source of truth: when GPS/simulation comes
@@ -176,6 +183,16 @@ export default function NavigationScreen() {
     () => (route && current ? projectRoute(current, route.coordinates) : null),
     [current, route],
   );
+  // The rider marker sits on the road-snapped route point. Once finished it
+  // stays at the route end so the gap to the destination pin stays visible.
+  const riderPoint = finished
+    ? (route?.coordinates[route.coordinates.length - 1] ?? current)
+    : (projection?.point ?? current);
+  const destinationGap =
+    riderPoint && destinationPlace
+      ? distanceMeters(riderPoint, destinationPlace.coordinate)
+      : 0;
+
   const nextStep = route?.steps[Math.min(activeStepIndex, route.steps.length - 1)] ?? null;
   const distanceToTurn = nextStep && current ? distanceMeters(current, nextStep.location) : 0;
 
@@ -196,53 +213,128 @@ export default function NavigationScreen() {
       : null;
   const riderHeading = routeHeading ?? gpsHeading ?? projection?.bearing ?? current?.heading ?? 0;
 
-  const startNavigation = useCallback(() => {
+  const openSearch = useCallback((kind: SearchKind) => {
+    setAppsOpen(false);
+    setShowAi(false);
+    setSearch(kind);
+  }, []);
+
+  const handlePickDestination = useCallback(
+    (place: PlaceResult) => {
+      // Changing the end during/after a ride starts the new route from where
+      // the rider actually is; the old traveled history is discarded.
+      if (projection && projection.distanceFromStart > ARRIVAL_METERS && riderPoint) {
+        setOrigin({ coordinate: riderPoint, name: 'Current location' });
+      }
+      arrivalRef.current = false;
+      setFinished(false);
+      setResumeDistance(null);
+      setSelectedDestination(place);
+      setDestination(place.name, place.subtitle, place.coordinate);
+      setSearch(null);
+      setPhase('preview');
+      setFollow(false);
+      setSimulating(false);
+      setError(null);
+    },
+    [projection, riderPoint, setDestination, setError, setFollow],
+  );
+
+  const handlePickOrigin = useCallback(
+    (place: PlaceResult) => {
+      setOrigin({ coordinate: place.coordinate, name: place.name });
+      applyLocation(place.coordinate);
+      setResumeDistance(null);
+      setSimulating(false);
+      setFinished(false);
+      arrivalRef.current = false;
+      setSearch(null);
+      setPhase('preview');
+      setFollow(false);
+      setError(null);
+    },
+    [applyLocation, setError, setFollow],
+  );
+
+  const handlePickCurrentLocation = useCallback(() => {
+    setOrigin(null);
+    setResumeDistance(null);
+    setSimulating(false);
+    setSearch(null);
+    setFinished(false);
     arrivalRef.current = false;
+    setPhase('preview');
+    setFollow(false);
+    getCurrentLocation()
+      .then(applyLocation)
+      .catch((e) => setError(e instanceof Error ? e.message : 'Location unavailable'));
+  }, [applyLocation, setError, setFollow]);
+
+  const startNavigation = useCallback(() => {
+    if (finished) {
+      openSearch('destination');
+      return;
+    }
+    arrivalRef.current = false;
+    simDistanceRef.current = resumeDistance ?? 0;
+    setResumeDistance(null);
     setPhase('active');
     setFollow(true);
     setActiveStepIndex(route && route.steps.length > 1 ? 1 : 0);
-    simDistanceRef.current = 0;
-  }, [route, setFollow]);
+  }, [finished, openSearch, resumeDistance, route, setFollow]);
+
+  // Back/EXIT during a ride pauses on the From/To preview, keeping the gray/blue
+  // progress split so START resumes the remaining route.
+  const pauseNavigation = useCallback(() => {
+    setSimulating(false);
+    setResumeDistance(projection?.distanceFromStart ?? simDistanceRef.current);
+    setPhase('preview');
+    setFollow(false);
+  }, [projection, setFollow]);
 
   const stopNavigation = useCallback(() => {
     setSimulating(false);
     clearDestination();
+    setSelectedDestination(null);
+    setOrigin(null);
+    setFinished(false);
     useNavigationStore.getState().clear();
     router.back();
   }, [clearDestination, router]);
 
-  // Simulated or live arrival ends the ride without waiting for EXIT.
+  // Simulated or live arrival stays on screen: the finished view shows the
+  // destination pin, the road position, and the two follow-up actions.
   useEffect(() => {
     if (phase !== 'active' || !projection || arrivalRef.current) return;
     if (projection.remainingMeters > ARRIVAL_METERS) return;
     arrivalRef.current = true;
     setSimulating(false);
-    setPhase('arrived');
-  }, [phase, projection]);
-
-  useEffect(() => {
-    if (phase !== 'arrived') return;
-    const timer = setTimeout(() => stopNavigation(), ARRIVED_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [phase, stopNavigation]);
+    setFinished(true);
+    setResumeDistance(null);
+    setPhase('complete');
+    setFollow(false);
+    applyLocation({ ...projection.point, speed: 0, heading: projection.bearing });
+  }, [applyLocation, phase, projection, setFollow]);
 
   const recenter = useCallback(() => {
     if (simulating && sampler) {
       applyLocation(sampler.sample(simDistanceRef.current));
+    } else if (origin) {
+      applyLocation(origin.coordinate);
     } else {
       getCurrentLocation()
         .then(applyLocation)
         .catch((e) => setError(e instanceof Error ? e.message : 'Location unavailable'));
     }
     setFollow(true);
-  }, [applyLocation, sampler, setError, setFollow, simulating]);
+  }, [applyLocation, origin, sampler, setError, setFollow, simulating]);
 
   const order = appsOpen
-    ? (isPreview ? APPS_ORDER_PREVIEW : arrived ? APPS_ORDER_ARRIVED : APPS_ORDER_ACTIVE)
+    ? (phase === 'active' ? APPS_ORDER_ACTIVE : complete ? APPS_ORDER_COMPLETE : APPS_ORDER_PREVIEW)
     : isPreview
       ? PREVIEW_ORDER
-      : arrived
-        ? ARRIVED_ORDER
+      : complete
+        ? COMPLETE_ORDER
         : follow
           ? ACTIVE_ORDER
           : ACTIVE_UNFOLLOW_ORDER;
@@ -252,11 +344,11 @@ export default function NavigationScreen() {
     priority: 0,
     order,
     initial: appsOpen
-      ? (isPreview ? 'start' : 'apps-home')
+      ? (phase === 'active' ? 'exit' : complete ? 'ive-arrived' : 'start')
       : isPreview
         ? 'start'
-        : arrived
-          ? 'voice'
+        : complete
+          ? 'ive-arrived'
           : follow
             ? 'exit'
             : 'recenter',
@@ -265,8 +357,20 @@ export default function NavigationScreen() {
         case 'start':
           startNavigation();
           return;
-        case 'exit':
+        case 'change-origin':
+          openSearch('origin');
+          return;
+        case 'change-destination':
+          openSearch('destination');
+          return;
+        case 'ive-arrived':
           stopNavigation();
+          return;
+        case 'search-again':
+          openSearch('destination');
+          return;
+        case 'exit':
+          pauseNavigation();
           return;
         case 'recenter':
           recenter();
@@ -311,8 +415,18 @@ export default function NavigationScreen() {
         setAppsOpen(false);
         return true;
       }
-      if (phase === 'preview') {
-        router.back();
+      if (search) {
+        setSearch(null);
+        return true;
+      }
+      // Arrived -> From/To preview. Preview -> main. Active -> paused preview.
+      if (complete) {
+        setPhase('preview');
+        setFollow(false);
+        return true;
+      }
+      if (phase === 'active') {
+        pauseNavigation();
         return true;
       }
       stopNavigation();
@@ -350,10 +464,16 @@ export default function NavigationScreen() {
 
   const controlBottom = follow ? 150 : 180;
   const recenterBottom = 84;
+  const mapMode = phase === 'active' ? 'active' : complete ? 'complete' : isPreview ? 'preview' : 'idle';
+  const mapTraveled = finished ? (route?.coordinates ?? []) : (projection?.traveled ?? []);
+  const mapRemaining = finished ? [] : (projection?.remaining ?? []);
+  const originPin = origin?.coordinate ?? route?.coordinates[0] ?? current ?? null;
+  const previewDuration = finished ? (route?.durationSeconds ?? 0) : activeDuration;
+  const previewDistance = finished ? (route?.distanceMeters ?? 0) : activeDistance;
 
   return (
     <AppShell
-      footer={<Dock focus={focus} onAskAi={() => setShowAi((v) => !v)} onMore={() => setAppsOpen((v) => !v)} moreActive={appsOpen} />}
+      footer={search ? null : <Dock focus={focus} onAskAi={() => setShowAi((v) => !v)} onMore={() => setAppsOpen((v) => !v)} moreActive={appsOpen} />}
     >
       <View style={{ flex: 1, minHeight: 0, flexDirection: 'column', gap: spacing.sm }}>
 
@@ -369,17 +489,19 @@ export default function NavigationScreen() {
           }}
         >
           <MapSurface
-            mode={isPreview ? 'preview' : 'active'}
-            current={current}
+            mode={mapMode}
+            current={riderPoint}
             destination={destinationPlace?.coordinate ?? null}
+            origin={originPin}
             route={route?.coordinates ?? []}
-            traveledRoute={isPreview ? [] : projection?.traveled ?? []}
-            remainingRoute={isPreview ? [] : projection?.remaining ?? []}
-            follow={follow}
+            traveledRoute={mapTraveled}
+            remainingRoute={mapRemaining}
+            follow={follow && phase === 'active'}
             heading={riderHeading}
             cameraDuration={simulating ? 220 : 900}
+            arrivedPin={complete}
             onUserGesture={() => {
-              if (!isPreview) setFollow(false);
+              if (phase === 'active') setFollow(false);
             }}
           />
 
@@ -400,25 +522,74 @@ export default function NavigationScreen() {
                   gap: spacing.xs,
                 }}
               >
-                <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>Route to</Text>
-                <Text style={[type.titleLg, { color: colors.onSurface }]} numberOfLines={1}>{destination}</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm }}>
+                <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+                  <View style={{ width: 16, alignItems: 'center', paddingVertical: 14, gap: 4 }}>
+                    <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: colors.success }} />
+                    <View style={{ flex: 1, width: 2, backgroundColor: colors.outlineVariant }} />
+                    <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: colors.error }} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
+                    <Focusable
+                      id="change-origin"
+                      focus={focus}
+                      onPress={() => openSearch('origin')}
+                      accessibilityLabel="Change starting point"
+                      radius={radius.md}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 46 }}
+                    >
+                      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                        <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>FROM</Text>
+                        <Text style={[type.bodyMd, { color: colors.onSurface }]} numberOfLines={1}>
+                          {origin?.name ?? 'Current location'}
+                        </Text>
+                      </View>
+                      <MaterialIcons name="edit" size={18} color={colors.onSurfaceVariant} />
+                    </Focusable>
+                    <View style={{ height: 1, backgroundColor: colors.outlineVariant }} />
+                    <Focusable
+                      id="change-destination"
+                      focus={focus}
+                      onPress={() => openSearch('destination')}
+                      accessibilityLabel="Change destination"
+                      radius={radius.md}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 46 }}
+                    >
+                      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                        <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>TO</Text>
+                        <Text style={[type.bodyMd, { color: colors.onSurface }]} numberOfLines={1}>{destination}</Text>
+                      </View>
+                      <MaterialIcons name="edit" size={18} color={colors.onSurfaceVariant} />
+                    </Focusable>
+                  </View>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm, borderTopWidth: 1, borderTopColor: colors.outlineVariant, paddingTop: spacing.xs }}>
                   <Text style={[type.monoMd, { color: colors.secondary }]}>
-                    {loading ? '...' : formatDuration(route?.durationSeconds ?? 0)}
+                    {loading ? '...' : formatDuration(previewDuration)}
                   </Text>
                   <Text style={{ color: colors.outline }}>•</Text>
                   <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]}>
-                    {formatDistance(route?.distanceMeters ?? 0, units)}
+                    {formatDistance(previewDistance, units)}
                   </Text>
+                  {finished && (
+                    <>
+                      <Text style={{ color: colors.outline }}>•</Text>
+                      <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>Route complete</Text>
+                    </>
+                  )}
                 </View>
+                {!finished && coveredDistance > ARRIVAL_METERS && (
+                  <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]}>
+                    {formatDistance(coveredDistance, units)} covered • {formatDistance(activeDistance, units)} left
+                  </Text>
+                )}
               </View>
 
               <View style={{ position: 'absolute', left: spacing.sm, right: spacing.sm, bottom: spacing.sm, zIndex: 10 }}>
                 <Focusable
                   id="start"
                   focus={focus}
-                  onPress={startNavigation}
-                  accessibilityLabel="Start navigation"
+                  onPress={finished ? () => openSearch('destination') : startNavigation}
+                  accessibilityLabel={finished ? 'Search for another destination' : 'Start navigation'}
                   radius={radius.lg}
                   style={{
                     minHeight: 64,
@@ -431,8 +602,86 @@ export default function NavigationScreen() {
                     borderColor: colors.success,
                   }}
                 >
-                  <MaterialIcons name="play-arrow" size={30} color={colors.onSuccess} />
-                  <Text style={[type.headlineMd, { color: colors.onSuccess }]}>START</Text>
+                  <MaterialIcons name={finished ? 'search' : 'play-arrow'} size={30} color={colors.onSuccess} />
+                  <Text style={[type.headlineMd, { color: colors.onSuccess }]}>
+                    {finished ? 'SEARCH AGAIN' : coveredDistance > ARRIVAL_METERS ? 'RESUME' : 'START'}
+                  </Text>
+                </Focusable>
+              </View>
+            </>
+          ) : complete ? (
+            <>
+              <View
+                style={{
+                  position: 'absolute',
+                  top: spacing.sm,
+                  left: spacing.sm,
+                  right: spacing.sm,
+                  zIndex: 10,
+                  borderRadius: radius.lg,
+                  backgroundColor: colors.surfaceContainerLow,
+                  borderWidth: 1,
+                  borderColor: colors.outlineVariant,
+                  padding: spacing.sm,
+                  gap: 2,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+                  <MaterialIcons name="place" size={22} color={colors.error} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>DESTINATION REACHED</Text>
+                    <Text style={[type.titleMd, { color: colors.onSurface }]} numberOfLines={1}>{destination}</Text>
+                  </View>
+                </View>
+                {destinationGap > 5 && (
+                  <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]}>
+                    {formatDistance(destinationGap, units)} from the road
+                  </Text>
+                )}
+              </View>
+
+              <View style={{ position: 'absolute', left: spacing.sm, right: spacing.sm, bottom: spacing.sm, zIndex: 10, flexDirection: 'row', gap: spacing.sm }}>
+                <Focusable
+                  id="ive-arrived"
+                  focus={focus}
+                  onPress={stopNavigation}
+                  accessibilityLabel="I've arrived"
+                  radius={radius.lg}
+                  style={{
+                    flex: 1,
+                    minHeight: 64,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: spacing.sm,
+                    borderRadius: radius.lg,
+                    backgroundColor: colors.success,
+                    borderColor: colors.success,
+                  }}
+                >
+                  <MaterialIcons name="check-circle" size={24} color={colors.onSuccess} />
+                  <Text style={[type.titleMd, { color: colors.onSuccess }]} numberOfLines={1}>I'VE ARRIVED</Text>
+                </Focusable>
+                <Focusable
+                  id="search-again"
+                  focus={focus}
+                  onPress={() => openSearch('destination')}
+                  accessibilityLabel="Search for another destination"
+                  radius={radius.lg}
+                  style={{
+                    flex: 1,
+                    minHeight: 64,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: spacing.sm,
+                    borderRadius: radius.lg,
+                    backgroundColor: colors.surfaceContainerHigh,
+                    borderColor: colors.outlineVariant,
+                  }}
+                >
+                  <MaterialIcons name="search" size={24} color={colors.onSurface} />
+                  <Text style={[type.titleMd, { color: colors.onSurface }]} numberOfLines={1}>SEARCH AGAIN</Text>
                 </Focusable>
               </View>
             </>
@@ -464,7 +713,7 @@ export default function NavigationScreen() {
                   'Voice guidance',
                   voiceOn,
                 )}
-                {!arrived && roundControl(
+                {roundControl(
                   'simulate',
                   simulating ? 'stop' : 'directions-bike',
                   simulating ? colors.onSecondary : colors.primary,
@@ -474,7 +723,7 @@ export default function NavigationScreen() {
                 )}
               </View>
 
-              {!follow && !arrived && (
+              {!follow && (
                 <View
                   style={{
                     position: 'absolute',
@@ -519,97 +768,79 @@ export default function NavigationScreen() {
                   zIndex: 11,
                 }}
               >
-                {arrived ? (
+                <View style={{ flexDirection: 'row', alignItems: 'stretch', gap: spacing.sm }}>
                   <View
                     style={{
-                      minHeight: 56,
+                      flex: 1,
+                      minWidth: 0,
                       borderRadius: radius.lg,
-                      backgroundColor: colors.success,
-                      borderColor: colors.success,
-                      flexDirection: 'row',
-                      alignItems: 'center',
+                      backgroundColor: colors.surfaceContainerLow,
+                      borderWidth: 1,
+                      borderColor: colors.outlineVariant,
+                      paddingHorizontal: spacing.md,
+                      paddingVertical: spacing.xs,
                       justifyContent: 'center',
-                      gap: spacing.sm,
+                      gap: 2,
                     }}
                   >
-                    <MaterialIcons name="check-circle" size={24} color={colors.onSuccess} />
-                    <Text style={[type.titleMd, { color: colors.onSuccess }]}>Arrived</Text>
-                  </View>
-                ) : (
-                  <View style={{ flexDirection: 'row', alignItems: 'stretch', gap: spacing.sm }}>
-                    <View
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        borderRadius: radius.lg,
-                        backgroundColor: colors.surfaceContainerLow,
-                        borderWidth: 1,
-                        borderColor: colors.outlineVariant,
-                        paddingHorizontal: spacing.md,
-                        paddingVertical: spacing.xs,
-                        justifyContent: 'center',
-                        gap: 2,
-                      }}
-                    >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-                        <Text
-                          style={[type.monoSml, { color: colors.secondary, flexShrink: 1 }]}
-                          numberOfLines={1}
-                        >
-                          {loading ? '...' : formatEta(activeDuration)}
-                        </Text>
-                        <Text style={{ color: colors.outline }}>•</Text>
-                        <Text
-                          style={[type.monoSml, { color: colors.onSurface, flexShrink: 1 }]}
-                          numberOfLines={1}
-                        >
-                          {loading ? '...' : formatDuration(activeDuration)}
-                        </Text>
-                      </View>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-                        <Text
-                          style={[type.monoSml, { color: colors.onSurfaceVariant, flexShrink: 1 }]}
-                          numberOfLines={1}
-                        >
-                          {formatDistance(activeDistance, units)} left
-                        </Text>
-                        <Text style={{ color: colors.outline }}>•</Text>
-                        <Text
-                          style={[type.monoSml, { color: colors.onSurfaceVariant, flexShrink: 1 }]}
-                          numberOfLines={1}
-                        >
-                          {formatDistance(coveredDistance, units)} done
-                        </Text>
-                        <Text style={{ color: colors.outline }}>•</Text>
-                        <Text
-                          style={[type.monoSml, { color: colors.onSurface, flexShrink: 1 }]}
-                          numberOfLines={1}
-                        >
-                          {speed} {units === 'US' ? 'MPH' : 'KM/H'}
-                        </Text>
-                      </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
+                      <Text
+                        style={[type.monoSml, { color: colors.secondary, flexShrink: 1 }]}
+                        numberOfLines={1}
+                      >
+                        {loading ? '...' : formatEta(activeDuration)}
+                      </Text>
+                      <Text style={{ color: colors.outline }}>•</Text>
+                      <Text
+                        style={[type.monoSml, { color: colors.onSurface, flexShrink: 1 }]}
+                        numberOfLines={1}
+                      >
+                        {loading ? '...' : formatDuration(activeDuration)}
+                      </Text>
                     </View>
-
-                    <Focusable
-                      id="exit"
-                      focus={focus}
-                      onPress={stopNavigation}
-                      accessibilityLabel="Exit navigation"
-                      radius={radius.lg}
-                      style={{
-                        width: 64,
-                        height: 64,
-                        borderRadius: radius.lg,
-                        backgroundColor: colors.error,
-                        borderColor: colors.error,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <MaterialIcons name="close" size={34} color={colors.onError} />
-                    </Focusable>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
+                      <Text
+                        style={[type.monoSml, { color: colors.onSurfaceVariant, flexShrink: 1 }]}
+                        numberOfLines={1}
+                      >
+                        {formatDistance(activeDistance, units)} left
+                      </Text>
+                      <Text style={{ color: colors.outline }}>•</Text>
+                      <Text
+                        style={[type.monoSml, { color: colors.onSurfaceVariant, flexShrink: 1 }]}
+                        numberOfLines={1}
+                      >
+                        {formatDistance(coveredDistance, units)} done
+                      </Text>
+                      <Text style={{ color: colors.outline }}>•</Text>
+                      <Text
+                        style={[type.monoSml, { color: colors.onSurface, flexShrink: 1 }]}
+                        numberOfLines={1}
+                      >
+                        {speed} {units === 'US' ? 'MPH' : 'KM/H'}
+                      </Text>
+                    </View>
                   </View>
-                )}
+
+                  <Focusable
+                    id="exit"
+                    focus={focus}
+                    onPress={pauseNavigation}
+                    accessibilityLabel="Exit navigation"
+                    radius={radius.lg}
+                    style={{
+                      width: 64,
+                      height: 64,
+                      borderRadius: radius.lg,
+                      backgroundColor: colors.error,
+                      borderColor: colors.error,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <MaterialIcons name="close" size={34} color={colors.onError} />
+                  </Focusable>
+                </View>
               </View>
 
               {simulating && (
@@ -636,7 +867,7 @@ export default function NavigationScreen() {
             <View
               style={{
                 position: 'absolute',
-                top: isPreview ? 116 : 96,
+                top: isPreview ? 188 : 96,
                 left: spacing.sm,
                 right: spacing.sm,
                 zIndex: 11,
@@ -649,34 +880,46 @@ export default function NavigationScreen() {
             </View>
           )}
 
-          {showAi && (
+          {showAi && !search && (
             <AiOverlay
               onClose={() => setShowAi(false)}
               prompt="Ask for coffee, traffic, or messages"
             />
           )}
-        </View>
 
-        <View style={{ flexShrink: 0 }}>
-          {appsOpen ? (
-            <AppsView
-              focus={focus}
-              onHome={() => router.push('/')}
-              onAlex={() => setShowAi(true)}
-              onCoffee={() => router.push('/')}
-              onPodcasts={() => setPlaying((v) => !v)}
-              onSettings={() => router.push('/settings')}
-              homeSubtitle={homePlace?.name ?? 'Set home'}
-            />
-          ) : (
-            <MediaCard
-              focus={focus}
-              variant={isPreview ? 'compact' : 'active'}
-              playing={playing}
-              onTogglePlay={() => setPlaying((v) => !v)}
+          {search && (
+            <DestinationOverlay
+              mode={search}
+              onClose={() => setSearch(null)}
+              onPick={search === 'origin' ? handlePickOrigin : handlePickDestination}
+              onPickCurrentLocation={search === 'origin' ? handlePickCurrentLocation : undefined}
+              autoFocus
             />
           )}
         </View>
+
+        {!search && (
+          <View style={{ flexShrink: 0 }}>
+            {appsOpen ? (
+              <AppsView
+                focus={focus}
+                onHome={() => router.push('/')}
+                onAlex={() => setShowAi(true)}
+                onCoffee={() => router.push('/')}
+                onPodcasts={() => setPlaying((v) => !v)}
+                onSettings={() => router.push('/settings')}
+                homeSubtitle={homePlace?.name ?? 'Set home'}
+              />
+            ) : (
+              <MediaCard
+                focus={focus}
+                variant={phase === 'active' ? 'active' : 'compact'}
+                playing={playing}
+                onTogglePlay={() => setPlaying((v) => !v)}
+              />
+            )}
+          </View>
+        )}
       </View>
     </AppShell>
   );

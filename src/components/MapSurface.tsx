@@ -5,9 +5,11 @@ import type { LatLng } from '../services/location';
 import { RealMap } from './RealMap';
 
 type Props = {
-  mode: 'idle' | 'preview' | 'active';
+  mode: 'idle' | 'preview' | 'active' | 'complete';
   current?: LatLng | null;
   destination?: LatLng | null;
+  origin?: LatLng | null;
+  arrivedPin?: boolean;
   route?: LatLng[];
   traveledRoute?: LatLng[];
   remainingRoute?: LatLng[];
@@ -37,6 +39,8 @@ export function MapSurface({
   mode,
   current = null,
   destination = null,
+  origin = null,
+  arrivedPin = false,
   route = [],
   traveledRoute = [],
   remainingRoute = [],
@@ -52,6 +56,8 @@ export function MapSurface({
           mode={mode}
           current={current}
           destination={destination}
+          origin={origin}
+          arrivedPin={arrivedPin}
           route={route}
           traveledRoute={traveledRoute}
           remainingRoute={remainingRoute}
@@ -65,6 +71,8 @@ export function MapSurface({
           mode={mode}
           current={current}
           destination={destination}
+          origin={origin}
+          arrivedPin={arrivedPin}
           route={route}
           traveledRoute={traveledRoute}
           remainingRoute={remainingRoute}
@@ -78,6 +86,8 @@ export function MapSurface({
           mode={mode}
           current={current}
           destination={destination}
+          origin={origin}
+          arrivedPin={arrivedPin}
           route={route}
           traveledRoute={traveledRoute}
           remainingRoute={remainingRoute}
@@ -91,6 +101,8 @@ export function MapSurface({
           mode={mode}
           current={current}
           destination={destination}
+          origin={origin}
+          arrivedPin={arrivedPin}
           route={route}
           traveledRoute={traveledRoute}
           remainingRoute={remainingRoute}

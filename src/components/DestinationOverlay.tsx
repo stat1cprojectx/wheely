@@ -13,6 +13,9 @@ type Props = {
   onPick: (place: PlaceResult) => void;
   saveAs?: 'home' | 'work' | null;
   initialQuery?: string;
+  /** 'origin' turns this into a "where from?" search. */
+  mode?: 'destination' | 'origin';
+  onPickCurrentLocation?: () => void;
   /** Opens keyboard/focus immediately when launched from a primary search action. */
   autoFocus?: boolean;
 };
@@ -22,6 +25,8 @@ export function DestinationOverlay({
   onPick,
   saveAs = null,
   initialQuery = '',
+  mode = 'destination',
+  onPickCurrentLocation,
   autoFocus = false,
 }: Props) {
   const { colors } = useTheme();
@@ -76,7 +81,13 @@ export function DestinationOverlay({
 
   // Show saved shortcuts only when not actively typing a search.
   const showSaved = query.trim().length === 0;
-  const order = ['dest-search', ...(showSaved ? savedItems.map((i) => i.id) : []), ...results.map((r) => `res-${r.id}`), 'dest-close'];
+  const order = [
+    'dest-search',
+    ...(onPickCurrentLocation ? ['dest-current'] : []),
+    ...(showSaved ? savedItems.map((i) => i.id) : []),
+    ...results.map((r) => `res-${r.id}`),
+    'dest-close',
+  ];
 
   const submitSearch = async () => {
     const trimmed = query.trim();
@@ -109,6 +120,12 @@ export function DestinationOverlay({
         inputRef.current?.blur();
         setTextEditing(false);
         onClose();
+        return;
+      }
+      if (id === 'dest-current' && onPickCurrentLocation) {
+        inputRef.current?.blur();
+        setTextEditing(false);
+        onPickCurrentLocation();
         return;
       }
       const saved = savedItems.find((item) => item.id === id);
@@ -231,7 +248,13 @@ export function DestinationOverlay({
             autoCorrect={false}
             autoCapitalize="none"
             onSubmitEditing={() => void submitSearch()}
-            placeholder={saveAs ? `Search to save ${saveAs}` : 'Search destination'}
+            placeholder={
+              mode === 'origin'
+                ? 'Search starting point'
+                : saveAs
+                  ? `Search to save ${saveAs}`
+                  : 'Search destination'
+            }
             placeholderTextColor={colors.onSurfaceVariant}
             selectionColor={colors.primary}
             cursorColor={colors.primary}
@@ -284,6 +307,37 @@ export function DestinationOverlay({
           style={{ flex: 1, minHeight: 0 }}
           contentContainerStyle={{ gap: spacing.xs, paddingBottom: spacing.xs }}
         >
+          {onPickCurrentLocation && (
+            <Focusable
+              id="dest-current"
+              focus={scope}
+              onPress={() => {
+                inputRef.current?.blur();
+                setTextEditing(false);
+                onPickCurrentLocation();
+              }}
+              accessibilityLabel="Use current location"
+              style={{
+                minHeight: 56,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: spacing.sm,
+                paddingHorizontal: spacing.sm,
+                paddingVertical: spacing.sm,
+                backgroundColor: colors.surfaceContainer,
+                borderColor: colors.outlineVariant,
+              }}
+            >
+              <MaterialIcons name="my-location" size={20} color={colors.primary} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[type.labelLg, { color: colors.onSurface }]}>Current location</Text>
+                <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
+                  Start from where you are
+                </Text>
+              </View>
+            </Focusable>
+          )}
+
           {showSaved && (
             <View style={{ flexDirection: 'row', gap: spacing.xs }}>
               {savedItems.map((item) => (

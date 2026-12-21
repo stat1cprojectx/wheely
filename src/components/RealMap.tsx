@@ -5,12 +5,14 @@ import type { LatLng } from '../services/location';
 import { bearingBetween, createRiderArrowRing, offsetCoordinate } from '../services/routing';
 import { useTheme } from '../theme/tokens';
 
-export type MapMode = 'idle' | 'preview' | 'active';
+export type MapMode = 'idle' | 'preview' | 'active' | 'complete';
 
 type Props = {
   mode: MapMode;
   current: LatLng | null;
   destination?: LatLng | null;
+  origin?: LatLng | null;
+  arrivedPin?: boolean;
   route?: LatLng[];
   traveledRoute?: LatLng[];
   remainingRoute?: LatLng[];
@@ -39,6 +41,8 @@ export function RealMap({
   mode,
   current,
   destination = null,
+  origin = null,
+  arrivedPin = false,
   route = [],
   traveledRoute = [],
   remainingRoute = [],
@@ -69,6 +73,18 @@ export function RealMap({
       animated: true,
     });
   }, [mode, route]);
+
+  // Complete: frame the destination pin, the road rider position, and the start
+  // together so the last-mile gap is visible.
+  useEffect(() => {
+    if (mode !== 'complete') return;
+    const points = [origin, current, destination].filter((p): p is LatLng => !!p);
+    if (points.length === 0) return;
+    mapRef.current?.fitToCoordinates(points, {
+      edgePadding: { top: 140, right: 48, bottom: 170, left: 48 },
+      animated: true,
+    });
+  }, [current, destination, mode, origin]);
 
   // Active: smooth native camera lock — GPS heading becomes map bearing,
   // the camera is pitched, and its center is biased ahead of the rider so the
@@ -131,7 +147,30 @@ export function RealMap({
             <Polyline coordinates={visibleRemaining} strokeWidth={6} strokeColor={map.route} />
           </>
         )}
-        {destination && (
+        {origin && (
+          <Marker coordinate={origin} anchor={{ x: 0.5, y: 0.5 }} title="Start">
+            <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: colors.success, borderWidth: 4, borderColor: colors.onSurface }} />
+          </Marker>
+        )}
+        {destination && arrivedPin && (
+          <Marker coordinate={destination} anchor={{ x: 0.5, y: 0.5 }} title="Destination">
+            <View
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                backgroundColor: colors.error,
+                borderWidth: 4,
+                borderColor: colors.onError,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.onError }} />
+            </View>
+          </Marker>
+        )}
+        {destination && !arrivedPin && (
           <Marker coordinate={destination} pinColor={colors.primary} title="Destination" />
         )}
         {current && !isActive && (

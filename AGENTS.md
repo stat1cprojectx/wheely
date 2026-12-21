@@ -29,14 +29,15 @@ Short handoff for Wheely.
 ## What is built and working
 - Screens: `/`, `/navigation`, `/more`, `/settings`, `/controller`; all controllable with Up / Down / Enter / Back and touch.
 - Landing: live map, full-screen destination search (search field, Home/Work, results only) with immediate keyboard focus; dock, quick actions, recent media, AI/More hidden while searching. Search uses a direct `TextInput`; the map stays mounted but is visually hidden/pointer-events-disabled while search is open. An automatic blur/refocus cycle works around Expo Go Android initial-focus keystroke loss.
-- Route preview: full OSRM polyline, ETA/distance, large START.
-- Active nav: follow, rotate/tilt camera, flat rider arrow, turn banner, distance-to-turn, compact bottom HUD with ETA/duration/covered/remaining/speed beside an icon-only red EXIT, pan/pinch pause + RECENTER. Active media card drops artwork and uses smaller type/controls.
-- Simulate Ride advances the flat arrow along OSRM geometry at 12 m/s; reaching the destination auto-completes the ride, hides EXIT, and returns to landing.
+- Route preview: From/To card (start is "Current location" unless changed), full OSRM polyline, ETA/distance, START/RESUME. Origin search can pick Home/Work or a searched place; "Use current location" restores the device start. Changing the end mid-ride reroutes from the current road position.
+- Active nav: follow, rotate/tilt camera, flat rider arrow, turn banner, distance-to-turn, compact bottom HUD with ETA/duration/covered/remaining/speed beside an icon-only red EXIT, pan/pinch pause + RECENTER. Back/EXIT pauses on the preview with traveled gray / remaining blue; START resumes from that progress.
+- Arrival stays on screen: big red destination pin plus the rider marker on the road (last-mile gap shown in meters), full route muted, and two actions — "I'VE ARRIVED" exits to landing, "SEARCH AGAIN" opens destination search. Back/EXIT from arrived goes to the completed preview (gray route, SEARCH AGAIN); Back from that preview exits. Back from search returns to whichever screen opened it.
+- Simulate Ride advances the flat arrow along OSRM geometry at 12 m/s; reaching the destination switches to the arrived screen without auto-exiting.
 - No mock Android status strip; Android supplies battery/network/time.
 - `npm run typecheck` passes; `npx expo export --platform android` passed after the MapLibre integration.
 
 ## Known issues / next exact tasks
 - Dev build needed for the full dark/light OpenFreeMap map: run `npm run android` once after adding `@maplibre/maplibre-react-native`; Expo Go uses the light-only `RealMap` fallback (`tile.openstreetmap.de`).
-- Validate road snapping, flat-arrow pitch, traveled-route graying, and auto-arrival with desk compass + Simulate Ride; true GPS course/road alignment needs an outdoor ride test.
-- Destination search intentionally hides the dock, quick actions, recent media, AI, and More; keep it limited to the search field, close button, Home/Work shortcuts, and results. If initial typing regresses on Expo Go, re-check the blur/refocus timing in `DestinationOverlay.tsx` and the hidden-but-mounted map in `app/index.tsx`.
+- Validate road snapping, flat-arrow pitch, traveled-route graying, pause/resume, and the arrived → search → back loop with desk compass + Simulate Ride; true GPS course/road alignment needs an outdoor ride test.
+- Destination/origin search intentionally hides the dock, recent media, AI, and More; keep it limited to the search field, close button, current-location option (origin only), Home/Work shortcuts, and results. If initial typing regresses on Expo Go, re-check the blur/refocus timing in `DestinationOverlay.tsx` and the hidden-but-mounted map in `app/index.tsx`.
 - Remaining placeholders: voice guidance, media/calls/Ask AI/Donate; production should replace public Nominatim/OSRM endpoints with a keyed/self-hosted provider.
