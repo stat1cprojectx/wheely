@@ -1,6 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { AiOverlay } from '../src/components/AiOverlay';
 import { AppShell } from '../src/components/AppShell';
@@ -9,8 +9,20 @@ import { Dock } from '../src/components/Dock';
 import { Focusable } from '../src/components/Focusable';
 import { MapSurface } from '../src/components/MapSurface';
 import { MediaCard } from '../src/components/MediaCard';
+import { NavBanner } from '../src/components/NavBanner';
 import { useFocusScope } from '../src/input/useFocusScope';
+import { getCurrentLocation, watchLocation } from '../src/services/location';
+import {
+  distanceMeters,
+  fetchRoute,
+  formatDistance,
+  formatDuration,
+  formatEta,
+  formatSpeed,
+  type PlaceResult,
+} from '../src/services/routing';
 import { useAppStore } from '../src/store/appStore';
+import { useNavigationStore } from '../src/store/navigationStore';
 import { radius, spacing, type, useTheme } from '../src/theme/tokens';
 
 const BASE_ORDER = ['recenter', 'voice', 'stop', 'prev', 'play', 'next', 'ask-ai', 'more'];
@@ -22,27 +34,104 @@ const APPS_ORDER = [
 
 export default function NavigationScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ destination?: string }>();
+  const params = useLocalSearchParams<{ destination?: string; lat?: string; lon?: string }>();
   const { colors } = useTheme();
   const units = useAppStore((s) => s.units);
-  const setDestination = useAppStore((s) => s.setDestination);
+  const destinationName = useAppStore((s) => s.destination);
+  const destinationSubtitle = useAppStore((s) => s.destinationSubtitle);
+  const savedDestinationLat = useAppStore((s) => s.destinationLatitude);
+  const savedDestinationLon = useAppStore((s) => s.destinationLongitude);
+  const homePlace = useAppStore((s) => s.homePlace);
   const clearDestination = useAppStore((s) => s.clearDestination);
+  const current = useNavigationStore((s) => s.current);
+  const setCurrent = useNavigationStore((s) => s.setCurrent);
+  const route = useNavigationStore((s) => s.route);
+  const setRoute = useNavigationStore((s) => s.setRoute);
+  const loading = useNavigationStore((s) => s.loading);
+  const setLoading = useNavigationStore((s) => s.setLoading);
+  const error = useNavigationStore((s) => s.error);
+  const setError = useNavigationStore((s) => s.setError);
+  const follow = useNavigationStore((s) => s.follow);
+  const setFollow = useNavigationStore((s) => s.setFollow);
   const [appsOpen, setAppsOpen] = useState(false);
   const [showAi, setShowAi] = useState(false);
   const [playing, setPlaying] = useState(true);
   const [voiceOn, setVoiceOn] = useState(true);
 
-  const destination = params.destination ?? 'Home';
-  const eta = units === 'US' ? '19 min' : '19 min';
-  const distance = units === 'US' ? '8.4 mi' : '13.5 km';
-  const arrival = '6:12';
-  const speed = units === 'US' ? '48' : '77';
-  const speedUnit = units === 'US' ? 'MPH' : 'KM/H';
+  const destinationLat = Number(params.lat ?? savedDestinationLat ?? '');
+  const destinationLon = Number(params.lon ?? savedDestinationLon ?? '');
+  const hasDestinationCoords = Number.isFinite(destinationLat) && Number.isFinite(destinationLon);
+  const destination = destinationName ?? params.destination ?? 'Destination';
 
-  const stopNavigation = () => {
+  const destinationPlace = useMemo<PlaceResult | null>(
+    () => (hasDestinationCoords
+      ? { id: 'destination', name: destination, subtitle: destinationSubtitle ?? 'Selected destination', coordinate: { latitude: destinationLat, longitude: destinationLon } }
+      : null),
+    [destination, destinationLat, destinationLon, destinationSubtitle, hasDestinationCoords],
+  );
+
+  useEffect(() => {
+    getCurrentLocation().then(setCurrent).catch((e) => setError(e instanceof Error ? e.message : 'Location unavailable'));
+    const stop = watchLocation(setCurrent, (e) => setError(e instanceof Error ? e.message : 'Location unavailable'));
+    return stop;
+  }, [setCurrent, setError]);
+
+  const routedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!current || !destinationPlace) return;
+    const key = `${destinationLat},${destinationLon}`;
+    if (routedFor.current === key) return;
+    routedFor.current = key;
+    let cancelled = false;
+    setLoading(true);
+    fetchRoute(current, destinationPlace)
+      .then((plan) => { if (!cancelled) setRoute(plan); })
+      .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : 'Route failed'); });
+    return () => { cancelled = true; };
+  }, [current, destinationLat, destinationLon, destinationPlace, setError, setLoading, setRoute]);
+
+  const nextStep = useMemo(() => {
+    if (!route || !current) return null;
+    let nearestIndex = 0;
+    let nearest = Infinity;
+    route.steps.forEach((step, index) => {
+      const d = distanceMeters(current, step.location);
+      if (d < nearest) {
+        nearest = d;
+        nearestIndex = index;
+      }
+    });
+    return route.steps[nearestIndex] ?? null;
+  }, [current, route]);
+
+  const progress = useMemo(() => {
+    if (!route || !current || route.coordinates.length < 2) return null;
+    let nearestIndex = 0;
+    let nearest = Infinity;
+    route.coordinates.forEach((point, index) => {
+      const d = distanceMeters(current, point);
+      if (d < nearest) {
+        nearest = d;
+        nearestIndex = index;
+      }
+    });
+    let meters = 0;
+    for (let i = nearestIndex; i < route.coordinates.length - 1; i += 1) {
+      meters += distanceMeters(route.coordinates[i], route.coordinates[i + 1]);
+    }
+    const ratio = route.distanceMeters > 0 ? Math.min(1, meters / route.distanceMeters) : 0;
+    return { meters, seconds: route.durationSeconds * ratio };
+  }, [current, route]);
+
+  const totalDistance = progress?.meters ?? route?.distanceMeters ?? 0;
+  const totalDuration = progress?.seconds ?? route?.durationSeconds ?? 0;
+  const speed = formatSpeed(current?.speed, units);
+
+  const stopNavigation = useCallback(() => {
     clearDestination();
+    useNavigationStore.getState().clear();
     router.back();
-  };
+  }, [clearDestination, router]);
 
   const focus = useFocusScope({
     id: 'navigation',
@@ -51,7 +140,7 @@ export default function NavigationScreen() {
     initial: 'recenter',
     onEnter: (id) => {
       switch (id) {
-        case 'recenter': return;
+        case 'recenter': setFollow(true); return;
         case 'voice': setVoiceOn((v) => !v); return;
         case 'stop': stopNavigation(); return;
         case 'prev': return;
@@ -59,9 +148,9 @@ export default function NavigationScreen() {
         case 'next': return;
         case 'ask-ai': setShowAi((v) => !v); return;
         case 'more': setAppsOpen((v) => !v); return;
-        case 'apps-home': setDestination('Home', '22 min • 8.4 mi'); return;
+        case 'apps-home': router.push('/'); return;
         case 'apps-alex': setShowAi(true); return;
-        case 'apps-coffee': setDestination('Coffee', '6 min • 1.2 mi'); return;
+        case 'apps-coffee': router.push('/'); return;
         case 'apps-podcasts': setPlaying((v) => !v); return;
         case 'apps-settings': router.push('/settings'); return;
       }
@@ -120,47 +209,24 @@ export default function NavigationScreen() {
             borderColor: colors.outlineVariant,
           }}
         >
-          <MapSurface active />
+          <MapSurface
+            active
+            current={current}
+            destination={destinationPlace?.coordinate ?? null}
+            route={route?.coordinates ?? []}
+            follow={follow}
+            onUserPan={() => setFollow(false)}
+          />
 
           <View style={{ position: 'absolute', top: spacing.sm, left: spacing.sm, right: spacing.sm, zIndex: 10 }}>
-            <View
-              style={{
-                borderRadius: radius.lg,
-                backgroundColor: colors.surfaceContainerLow,
-                borderWidth: 1,
-                borderColor: colors.outlineVariant,
-                padding: spacing.sm,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: spacing.sm,
-              }}
-            >
-              <View
-                style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: radius.md,
-                  backgroundColor: colors.primaryContainer,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <MaterialIcons name="merge" size={24} color={colors.onPrimaryContainer} />
-              </View>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm }}>
-                  <Text style={[type.headlineMd, { color: colors.onSurface }]}>0.6 mi</Text>
-                  <Text style={[type.monoSml, { color: colors.primary }]}>I-80 E</Text>
-                </View>
-                <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
-                  Merge onto I-80 E toward {destination}
-                </Text>
-              </View>
-            </View>
+            <NavBanner step={nextStep} destination={destination} units={units} />
           </View>
 
           <View style={{ position: 'absolute', right: spacing.sm, bottom: 64, zIndex: 10, gap: spacing.xs }}>
-            {roundControl('recenter', 'my-location', colors.primary, () => undefined, 'Recenter navigation')}
+            {roundControl('recenter', 'my-location', colors.primary, () => {
+              getCurrentLocation().then(setCurrent).catch(() => undefined);
+              setFollow(true);
+            }, 'Recenter navigation')}
             {roundControl('voice', voiceOn ? 'volume-up' : 'volume-off', voiceOn ? colors.onSurface : colors.outline, () => setVoiceOn((v) => !v), 'Voice guidance')}
           </View>
 
@@ -205,18 +271,26 @@ export default function NavigationScreen() {
             </Focusable>
 
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0 }}>
-              <Text style={[type.monoSml, { color: colors.secondary }]}>{eta}</Text>
+              <Text style={[type.monoSml, { color: colors.secondary }]}>
+                {loading ? '...' : totalDuration ? formatDuration(totalDuration) : '—'}
+              </Text>
               <Text style={{ color: colors.outline }}>•</Text>
-              <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]}>{distance}</Text>
+              <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]}>{formatDistance(totalDistance, units)}</Text>
               <Text style={{ color: colors.outline }}>•</Text>
-              <Text style={[type.monoSml, { color: colors.onSurface }]}>{arrival}</Text>
+              <Text style={[type.monoSml, { color: colors.onSurface }]}>{formatEta(totalDuration)}</Text>
             </View>
 
             <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.xs, paddingLeft: spacing.sm, borderLeftWidth: 1, borderLeftColor: colors.outlineVariant }}>
               <Text style={[type.monoMd, { color: colors.onSurface }]}>{speed}</Text>
-              <Text style={[type.labelSm, { color: colors.outline }]}>{speedUnit}</Text>
+              <Text style={[type.labelSm, { color: colors.outline }]}>{units === 'US' ? 'MPH' : 'KM/H'}</Text>
             </View>
           </View>
+
+          {!!error && (
+            <View style={{ position: 'absolute', left: spacing.sm, right: spacing.sm, bottom: 120, zIndex: 10, borderRadius: radius.md, backgroundColor: colors.errorContainer, padding: spacing.sm }}>
+              <Text style={[type.bodySm, { color: colors.onErrorContainer }]}>{error}</Text>
+            </View>
+          )}
 
           {showAi && (
             <AiOverlay
@@ -230,11 +304,12 @@ export default function NavigationScreen() {
           {appsOpen ? (
             <AppsView
               focus={focus}
-              onHome={() => setDestination('Home', '22 min • 8.4 mi')}
+              onHome={() => router.push('/')}
               onAlex={() => setShowAi(true)}
-              onCoffee={() => setDestination('Coffee', '6 min • 1.2 mi')}
+              onCoffee={() => router.push('/')}
               onPodcasts={() => setPlaying((v) => !v)}
               onSettings={() => router.push('/settings')}
+              homeSubtitle={homePlace?.name ?? 'Set home'}
             />
           ) : (
             <MediaCard

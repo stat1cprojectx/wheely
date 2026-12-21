@@ -11,9 +11,10 @@ type Props = {
   onCoffee: () => void;
   onPodcasts: () => void;
   onSettings: () => void;
+  homeSubtitle?: string;
 };
 
-export function AppsView({ focus, onHome, onAlex, onCoffee, onPodcasts, onSettings }: Props) {
+export function AppsView({ focus, onHome, onAlex, onCoffee, onPodcasts, onSettings, homeSubtitle = 'Tap to set' }: Props) {
   const { colors } = useTheme();
 
   const tile = (
@@ -59,7 +60,7 @@ export function AppsView({ focus, onHome, onAlex, onCoffee, onPodcasts, onSettin
       }}
     >
       <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-        {tile('apps-home', 'Home', '22 min', 'home', colors.secondary, onHome)}
+        {tile('apps-home', 'Home', homeSubtitle, 'home', colors.secondary, onHome)}
         {tile('apps-alex', 'Alex', 'Recent call', 'call', colors.success, onAlex)}
       </View>
       <View style={{ flexDirection: 'row', gap: spacing.sm }}>

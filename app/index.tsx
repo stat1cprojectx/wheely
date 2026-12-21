@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Text, View } from 'react-native';
 import { AiOverlay } from '../src/components/AiOverlay';
 import { AppShell } from '../src/components/AppShell';
 import { AppsView } from '../src/components/AppsView';
@@ -12,8 +12,11 @@ import { MapSurface } from '../src/components/MapSurface';
 import { MediaCard } from '../src/components/MediaCard';
 import { QuickActions } from '../src/components/QuickActions';
 import { useFocusScope } from '../src/input/useFocusScope';
+import { getCurrentLocation, watchLocation } from '../src/services/location';
+import type { PlaceResult } from '../src/services/routing';
 import { useAppStore } from '../src/store/appStore';
-import { radius, spacing, useTheme } from '../src/theme/tokens';
+import { useNavigationStore } from '../src/store/navigationStore';
+import { radius, spacing, type, useTheme } from '../src/theme/tokens';
 
 const BASE_ORDER = ['recenter', 'where-to', 'home', 'work', 'call', 'play', 'ask-ai', 'more'];
 const APPS_ORDER = [
@@ -26,16 +29,56 @@ export default function LandingScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const setDestination = useAppStore((s) => s.setDestination);
+  const homePlace = useAppStore((s) => s.homePlace);
+  const workPlace = useAppStore((s) => s.workPlace);
+  const saveHomePlace = useAppStore((s) => s.saveHomePlace);
+  const saveWorkPlace = useAppStore((s) => s.saveWorkPlace);
+  const current = useNavigationStore((s) => s.current);
+  const setCurrent = useNavigationStore((s) => s.setCurrent);
   const [showDestination, setShowDestination] = useState(false);
+  const [destinationQuery, setDestinationQuery] = useState('');
+  const [saveAs, setSaveAs] = useState<'home' | 'work' | null>(null);
   const [showAi, setShowAi] = useState(false);
   const [showCall, setShowCall] = useState(false);
   const [appsOpen, setAppsOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
 
-  const startNavigation = (destination: string, subtitle: string) => {
-    setDestination(destination, subtitle);
+  useEffect(() => {
+    getCurrentLocation()
+      .then((coord) => {
+        setCurrent(coord);
+        setLocationError(null);
+      })
+      .catch((error) => {
+        setLocationError(error instanceof Error ? error.message : 'Location unavailable');
+      });
+    const stop = watchLocation(setCurrent, () => undefined);
+    return stop;
+  }, [setCurrent]);
+
+  const goToPlace = (place: PlaceResult, rememberAs?: 'home' | 'work') => {
+    setDestination(place.name, place.subtitle, place.coordinate);
+    if (rememberAs === 'home') {
+      saveHomePlace({ id: place.id, label: 'Home', name: place.name, subtitle: place.subtitle, latitude: place.coordinate.latitude, longitude: place.coordinate.longitude });
+    }
+    if (rememberAs === 'work') {
+      saveWorkPlace({ id: place.id, label: 'Work', name: place.name, subtitle: place.subtitle, latitude: place.coordinate.latitude, longitude: place.coordinate.longitude });
+    }
     setShowDestination(false);
-    router.push({ pathname: '/navigation', params: { destination } });
+    setSaveAs(null);
+    router.push({ pathname: '/navigation', params: { destination: place.name, lat: String(place.coordinate.latitude), lon: String(place.coordinate.longitude) } });
+  };
+
+  const startSaved = (kind: 'home' | 'work') => {
+    const place = kind === 'home' ? homePlace : workPlace;
+    if (!place) {
+      setDestinationQuery('');
+      setSaveAs(kind);
+      setShowDestination(true);
+      return;
+    }
+    goToPlace({ id: place.id, name: place.name, subtitle: place.subtitle ?? kind, coordinate: { latitude: place.latitude, longitude: place.longitude } });
   };
 
   const focus = useFocusScope({
@@ -46,16 +89,16 @@ export default function LandingScreen() {
     onEnter: (id) => {
       switch (id) {
         case 'recenter': return;
-        case 'where-to': setShowDestination(true); return;
-        case 'home': startNavigation('Home', '22 min • 8.4 mi'); return;
-        case 'work': startNavigation('Work', '18 min • 6.1 mi'); return;
+        case 'where-to': setSaveAs(null); setDestinationQuery(''); setShowDestination(true); return;
+        case 'home': startSaved('home'); return;
+        case 'work': startSaved('work'); return;
         case 'call': setShowCall(true); return;
         case 'play': setPlaying((v) => !v); return;
         case 'ask-ai': setShowAi((v) => !v); return;
         case 'more': setAppsOpen((v) => !v); return;
-        case 'apps-home': startNavigation('Home', '22 min • 8.4 mi'); return;
+        case 'apps-home': startSaved('home'); return;
         case 'apps-alex': setShowCall(true); return;
-        case 'apps-coffee': startNavigation('Coffee', '6 min • 1.2 mi'); return;
+        case 'apps-coffee': setSaveAs(null); setDestinationQuery('coffee'); setShowDestination(true); return;
         case 'apps-podcasts': setPlaying((v) => !v); return;
         case 'apps-settings': router.push('/settings'); return;
       }
@@ -83,12 +126,14 @@ export default function LandingScreen() {
             borderColor: colors.outlineVariant,
           }}
         >
-          <MapSurface active={false} />
+          <MapSurface active={false} current={current} follow />
           <View style={{ position: 'absolute', right: spacing.sm, bottom: spacing.sm, zIndex: 10 }}>
             <Focusable
               id="recenter"
               focus={focus}
-              onPress={() => undefined}
+              onPress={() => {
+                getCurrentLocation().then(setCurrent).catch((error) => setLocationError(error instanceof Error ? error.message : 'Location unavailable'));
+              }}
               accessibilityLabel="Recenter map"
               radius={radius.full}
               style={{
@@ -105,8 +150,19 @@ export default function LandingScreen() {
             </Focusable>
           </View>
 
+          {!!locationError && (
+            <View style={{ position: 'absolute', left: spacing.sm, bottom: spacing.sm, right: 60, backgroundColor: colors.surfaceContainerLow, borderRadius: radius.md, padding: spacing.sm, borderWidth: 1, borderColor: colors.outlineVariant }}>
+              <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]} numberOfLines={2}>{locationError}</Text>
+            </View>
+          )}
+
           {showDestination && (
-            <DestinationOverlay onClose={() => setShowDestination(false)} onPick={startNavigation} />
+            <DestinationOverlay
+              onClose={() => { setShowDestination(false); setSaveAs(null); }}
+              onPick={(place) => goToPlace(place, saveAs ?? undefined)}
+              saveAs={saveAs}
+              initialQuery={destinationQuery}
+            />
           )}
           {showAi && (
             <AiOverlay
@@ -130,21 +186,24 @@ export default function LandingScreen() {
 
         <QuickActions
           focus={focus}
-          onWhereTo={() => setShowDestination(true)}
-          onHome={() => startNavigation('Home', '22 min • 8.4 mi')}
-          onWork={() => startNavigation('Work', '18 min • 6.1 mi')}
+          onWhereTo={() => { setSaveAs(null); setDestinationQuery(''); setShowDestination(true); }}
+          onHome={() => startSaved('home')}
+          onWork={() => startSaved('work')}
           onCall={() => setShowCall(true)}
+          homeLabel={homePlace?.name ?? 'Set Home'}
+          workLabel={workPlace?.name ?? 'Set Work'}
         />
 
         <View style={{ flexShrink: 0 }}>
           {appsOpen ? (
             <AppsView
               focus={focus}
-              onHome={() => startNavigation('Home', '22 min • 8.4 mi')}
+              onHome={() => startSaved('home')}
               onAlex={() => setShowCall(true)}
-              onCoffee={() => startNavigation('Coffee', '6 min • 1.2 mi')}
+              onCoffee={() => { setSaveAs(null); setDestinationQuery('coffee'); setShowDestination(true); }}
               onPodcasts={() => setPlaying((v) => !v)}
               onSettings={() => router.push('/settings')}
+              homeSubtitle={homePlace?.subtitle ?? 'Tap to set'}
             />
           ) : (
             <MediaCard focus={focus} playing={playing} onTogglePlay={() => setPlaying((v) => !v)} />

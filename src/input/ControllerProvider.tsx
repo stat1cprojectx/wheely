@@ -11,7 +11,6 @@ import React, {
   type ComponentType,
   type ReactNode,
 } from 'react';
-import { useAppStore } from '../store/appStore';
 import type { ButtonEvent, ScopeRef } from './types';
 
 type ControllerContextValue = {
@@ -104,9 +103,8 @@ export function ControllerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const dispatch = useCallback((event: ButtonEvent, source = 'hid') => {
-    // While typing a destination, let keys reach the TextInput instead of the focus engine.
-    if (source === 'hid' && useAppStore.getState().textEditing && event !== 'back') return;
-
+    // Arrows/Enter/Back are navigation keys, even while a TextInput is focused.
+    // Ordinary typed characters never reach this function (they are not mapped).
     const active = Array.from(scopes.current.values()).sort(
       (a, b) => b.priority - a.priority || b.seq - a.seq,
     )[0];

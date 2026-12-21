@@ -8,8 +8,8 @@ The whole UI is controllable with the four bike buttons: **Up, Down, Enter, Back
 
 | Route | What it is |
 | --- | --- |
-| `/` | Landing dashboard — idle map, Where to? / Home / Work / Call, recent media, Ask AI + More dock |
-| `/navigation` | Active route — turn banner, route HUD (ETA / distance / arrival / speed), media transport, Stop |
+| `/` | Landing dashboard — live-location map, Where to? / Home / Work / Call, recent media, Ask AI + More dock |
+| `/navigation` | Active route — live turn banner, ETA / distance / arrival / speed HUD, media transport, Stop |
 | `/more` | Six-row menu — Ask AI, Phone, Home, Office, Settings, Donate |
 | `/settings` | Theme, Helmet Audio, Voice Wake Word, Visor Contrast, Units, Controller |
 | `/controller` | HID listening status, last key received, on-screen test pad, key map |
@@ -55,13 +55,24 @@ If your remote sends something different (e.g. `KeyW` / `KeyS`), add the key to 
 - `Enter` runs the action for the currently highlighted item.
 - `Back` is consumed by the topmost scope (overlays close first, otherwise the screen navigates back).
 - Overlays register at priority `10`, so destination search and the assistant take over the buttons while open.
+- In destination search, `Enter` on the empty search field focuses it for touch/keyboard typing, then submits the first result once a query exists. `Home` and `Work` can be saved once and used without typing.
 - Settings → Helmet Audio has a mode: `Enter` enters volume mode, then `Up`/`Down` change volume and `Back` leaves the mode.
 
 The highlighted item gets a 3px primary-colour ring, a glow, and a haptic tick on each button press. Touching an item focuses it before pressing it, so touch and HID share one selection model.
 
-## Google Maps
+## Navigation data (no Google key needed)
 
-By default the app draws a design-matched vector map (`src/components/VectorMap.tsx`) with the same dark/light streets, park, route halo, and navigation puck as the design files. To switch to real Google Maps:
+- `expo-location` provides the current position and live GPS updates (speed included) after foreground permission.
+- Place search uses [Nominatim](https://nominatim.org/) (`https://nominatim.openstreetmap.org`) with a descriptive `User-Agent` and an optional bias toward your current position.
+- Routes and turn steps come from [OSRM](https://project-osrm.org/) (`https://router.project-osrm.org`), including distance, duration, geometry, and maneuver instructions.
+- The default map is `react-native-maps` with CARTO dark/light OSM tiles. Light/dark palettes, route halo, destination pin, and the navigation puck follow `design/DESIGN.md`.
+- Home and Work are stored locally with AsyncStorage via Zustand; tapping an unset shortcut opens search and saves the chosen place.
+
+These are public demo endpoints and are rate-limited. They are fine for a prototype, but a production app should use a hosted/geocoding provider with an API key and a usage agreement. An internet connection is required for search and routing; the map tiles and the last known position are the only things visible offline.
+
+## Google Maps (optional)
+
+By default the app draws the real OSM/CARTO map described above. To switch the map surface to Google Maps:
 
 1. Copy `.env.example` to `.env` and set `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=...`.
 2. Add the same key to `app.json` so the native Android map can use it:
@@ -76,13 +87,13 @@ By default the app draws a design-matched vector map (`src/components/VectorMap.
 
 3. Rebuild the dev build (`npx expo run:android`).
 
-`src/components/MapSurface.tsx` picks the native Google map when the env key exists, otherwise the vector map. `GoogleMapView.tsx` applies dark/light custom map styles so the Google surface matches the Wheely palette.
+`src/components/MapSurface.tsx` picks the native Google map when the env key exists, otherwise the OSM/CARTO map. Both surfaces render the same live location, route, and destination from the open-source routing services. `GoogleMapView.tsx` applies dark/light custom map styles so the Google surface matches the Wheely palette. Google Directions is not used; the route still comes from OSRM.
 
 ## Things that are intentionally placeholders
 
-- ETA, distance, speed, turn instruction, weather, media track, and contacts are static design values. No routing/weather/media APIs are wired yet.
-- Home / Work / Office / Coffee start a mock navigation screen; no Google Directions call is made yet.
-- Recenter, voice guidance, prev/next track, Ask AI, Donate, and calls are UI-only (the call/donate/AI states show a compact status overlay).
-- Light mode is implemented for every screen, including the map.
+- Voice guidance is a UI toggle only; there are no spoken turn prompts yet.
+- Media track, weather, contacts, Ask AI, Donate, and calls are static/UI-only states.
+- Prev/next track controls are visual placeholders; play/pause toggles local state.
+- Light mode is implemented for every screen, including both map surfaces.
 
 Drop more suggestions and I'll extend this.

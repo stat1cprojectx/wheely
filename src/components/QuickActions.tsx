@@ -10,9 +10,11 @@ type Props = {
   onHome: () => void;
   onWork: () => void;
   onCall: () => void;
+  homeLabel?: string;
+  workLabel?: string;
 };
 
-export function QuickActions({ focus, onWhereTo, onHome, onWork, onCall }: Props) {
+export function QuickActions({ focus, onWhereTo, onHome, onWork, onCall, homeLabel = 'Home', workLabel = 'Work' }: Props) {
   const { colors } = useTheme();
 
   const action = (
@@ -65,10 +67,10 @@ export function QuickActions({ focus, onWhereTo, onHome, onWork, onCall }: Props
     >
       <View style={{ flex: 1, flexDirection: 'row', gap: spacing.sm }}>
         {action('where-to', 'Where to?', 'search', colors.onSuccess, colors.success, colors.success, colors.onSuccess, onWhereTo)}
-        {action('home', 'Home', 'home', colors.secondary, colors.surfaceContainerHigh, colors.outlineVariant, colors.onSurface, onHome)}
+        {action('home', homeLabel, 'home', colors.secondary, colors.surfaceContainerHigh, colors.outlineVariant, colors.onSurface, onHome)}
       </View>
       <View style={{ flex: 1, flexDirection: 'row', gap: spacing.sm }}>
-        {action('work', 'Work', 'work', colors.primary, colors.surfaceContainerHigh, colors.outlineVariant, colors.onSurface, onWork)}
+        {action('work', workLabel, 'work', colors.primary, colors.surfaceContainerHigh, colors.outlineVariant, colors.onSurface, onWork)}
         {action('call', 'Call Alex', 'call', colors.success, colors.surfaceContainerHigh, colors.outlineVariant, colors.onSurface, onCall)}
       </View>
     </View>

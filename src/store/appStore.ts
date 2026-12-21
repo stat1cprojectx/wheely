@@ -5,6 +5,15 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 export type ThemeMode = 'dark' | 'light';
 export type UnitMode = 'US' | 'METRIC';
 
+export type SavedPlace = {
+  id: string;
+  label: string;
+  name: string;
+  subtitle?: string;
+  latitude: number;
+  longitude: number;
+};
+
 type AppState = {
   theme: ThemeMode;
   volume: number;
@@ -15,6 +24,10 @@ type AppState = {
   showSimulator: boolean;
   destination: string | null;
   destinationSubtitle: string | null;
+  destinationLatitude: number | null;
+  destinationLongitude: number | null;
+  homePlace: SavedPlace | null;
+  workPlace: SavedPlace | null;
   lastKey: string | null;
   textEditing: boolean;
   setTheme: (theme: ThemeMode) => void;
@@ -26,8 +39,10 @@ type AppState = {
   toggleUnits: () => void;
   setHidEnabled: (enabled: boolean) => void;
   setShowSimulator: (show: boolean) => void;
-  setDestination: (destination: string, subtitle?: string) => void;
+  setDestination: (destination: string, subtitle?: string, coords?: { latitude: number; longitude: number } | null) => void;
   clearDestination: () => void;
+  saveHomePlace: (place: SavedPlace | null) => void;
+  saveWorkPlace: (place: SavedPlace | null) => void;
   setLastKey: (key: string | null) => void;
   setTextEditing: (editing: boolean) => void;
 };
@@ -44,6 +59,10 @@ export const useAppStore = create<AppState>()(
       showSimulator: false,
       destination: null,
       destinationSubtitle: null,
+      destinationLatitude: null,
+      destinationLongitude: null,
+      homePlace: null,
+      workPlace: null,
       lastKey: null,
       textEditing: false,
       setTheme: (theme) => set({ theme }),
@@ -55,8 +74,17 @@ export const useAppStore = create<AppState>()(
       toggleUnits: () => set((s) => ({ units: s.units === 'US' ? 'METRIC' : 'US' })),
       setHidEnabled: (hidEnabled) => set({ hidEnabled }),
       setShowSimulator: (showSimulator) => set({ showSimulator }),
-      setDestination: (destination, subtitle) => set({ destination, destinationSubtitle: subtitle ?? null }),
-      clearDestination: () => set({ destination: null, destinationSubtitle: null }),
+      setDestination: (destination, subtitle, coords) =>
+        set({
+          destination,
+          destinationSubtitle: subtitle ?? null,
+          destinationLatitude: coords?.latitude ?? null,
+          destinationLongitude: coords?.longitude ?? null,
+        }),
+      clearDestination: () =>
+        set({ destination: null, destinationSubtitle: null, destinationLatitude: null, destinationLongitude: null }),
+      saveHomePlace: (homePlace) => set({ homePlace }),
+      saveWorkPlace: (workPlace) => set({ workPlace }),
       setLastKey: (lastKey) => set({ lastKey }),
       setTextEditing: (textEditing) => set({ textEditing }),
     }),
@@ -71,6 +99,8 @@ export const useAppStore = create<AppState>()(
         units: s.units,
         hidEnabled: s.hidEnabled,
         showSimulator: s.showSimulator,
+        homePlace: s.homePlace,
+        workPlace: s.workPlace,
       }),
     },
   ),

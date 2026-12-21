@@ -5,8 +5,10 @@ import { View } from 'react-native';
 import { AiOverlay } from '../src/components/AiOverlay';
 import { AppShell } from '../src/components/AppShell';
 import { BackDock } from '../src/components/BackDock';
+import { DestinationOverlay } from '../src/components/DestinationOverlay';
 import { SettingsRow } from '../src/components/SettingsRow';
 import { useFocusScope } from '../src/input/useFocusScope';
+import type { PlaceResult } from '../src/services/routing';
 import { useAppStore } from '../src/store/appStore';
 import { spacing, useTheme } from '../src/theme/tokens';
 
@@ -16,11 +18,42 @@ export default function MoreScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const setDestination = useAppStore((s) => s.setDestination);
-  const [overlay, setOverlay] = useState<'ai' | 'call' | 'donate' | null>(null);
+  const homePlace = useAppStore((s) => s.homePlace);
+  const workPlace = useAppStore((s) => s.workPlace);
+  const saveHomePlace = useAppStore((s) => s.saveHomePlace);
+  const saveWorkPlace = useAppStore((s) => s.saveWorkPlace);
+  const [overlay, setOverlay] = useState<'ai' | 'call' | 'donate' | 'destination' | null>(null);
+  const [saveAs, setSaveAs] = useState<'home' | 'work' | null>(null);
 
-  const navigate = (destination: string, subtitle: string) => {
-    setDestination(destination, subtitle);
-    router.push({ pathname: '/navigation', params: { destination } });
+  const startPlace = (place: PlaceResult, rememberAs?: 'home' | 'work' | null) => {
+    setDestination(place.name, place.subtitle, place.coordinate);
+    if (rememberAs === 'home') {
+      saveHomePlace({ id: place.id, label: 'Home', name: place.name, subtitle: place.subtitle, latitude: place.coordinate.latitude, longitude: place.coordinate.longitude });
+    }
+    if (rememberAs === 'work') {
+      saveWorkPlace({ id: place.id, label: 'Work', name: place.name, subtitle: place.subtitle, latitude: place.coordinate.latitude, longitude: place.coordinate.longitude });
+    }
+    setOverlay(null);
+    setSaveAs(null);
+    router.push({
+      pathname: '/navigation',
+      params: { destination: place.name, lat: String(place.coordinate.latitude), lon: String(place.coordinate.longitude) },
+    });
+  };
+
+  const startSaved = (kind: 'home' | 'work') => {
+    const place = kind === 'home' ? homePlace : workPlace;
+    if (!place) {
+      setSaveAs(kind);
+      setOverlay('destination');
+      return;
+    }
+    startPlace({
+      id: place.id,
+      name: place.name,
+      subtitle: place.subtitle ?? kind,
+      coordinate: { latitude: place.latitude, longitude: place.longitude },
+    });
   };
 
   const focus = useFocusScope({
@@ -32,8 +65,8 @@ export default function MoreScreen() {
       switch (id) {
         case 'ask-ai': setOverlay('ai'); return;
         case 'phone': setOverlay('call'); return;
-        case 'home': navigate('Home', '22 min • 8.4 mi'); return;
-        case 'office': navigate('Work', '18 min • 6.1 mi'); return;
+        case 'home': startSaved('home'); return;
+        case 'office': startSaved('work'); return;
         case 'settings': router.push('/settings'); return;
         case 'donate': setOverlay('donate'); return;
         case 'go-back': router.back(); return;
@@ -49,7 +82,7 @@ export default function MoreScreen() {
 
   return (
     <AppShell footer={<BackDock focus={focus} onBack={() => router.back()} />}>
-      <View style={{ flex: 1, gap: spacing.md }}>
+      <View style={{ flex: 1, gap: spacing.md, position: 'relative' }}>
         <SettingsRow
           id="ask-ai"
           focus={focus}
@@ -77,9 +110,9 @@ export default function MoreScreen() {
           icon="home"
           iconColor={colors.secondary}
           title="Home"
-          subtitle="22 min • 8.4 mi"
+          subtitle={homePlace?.name ?? 'Tap to set home'}
           right={<MaterialIcons name="navigation" size={36} color={colors.secondary} />}
-          onPress={() => navigate('Home', '22 min • 8.4 mi')}
+          onPress={() => startSaved('home')}
         />
         <SettingsRow
           id="office"
@@ -87,9 +120,9 @@ export default function MoreScreen() {
           icon="work"
           iconColor={colors.primary}
           title="Office"
-          subtitle="18 min • 6.1 mi"
+          subtitle={workPlace?.name ?? 'Tap to set work'}
           right={<MaterialIcons name="navigation" size={36} color={colors.primary} />}
-          onPress={() => navigate('Work', '18 min • 6.1 mi')}
+          onPress={() => startSaved('work')}
         />
         <SettingsRow
           id="settings"
@@ -112,6 +145,14 @@ export default function MoreScreen() {
           onPress={() => setOverlay('donate')}
         />
 
+        {overlay === 'destination' && (
+          <DestinationOverlay
+            onClose={() => { setOverlay(null); setSaveAs(null); }}
+            onPick={(place) => startPlace(place, saveAs)}
+            saveAs={saveAs}
+            initialQuery=""
+          />
+        )}
         {overlay === 'ai' && <AiOverlay onClose={() => setOverlay(null)} prompt="Say a destination or ask a question" />}
         {overlay === 'call' && (
           <AiOverlay
