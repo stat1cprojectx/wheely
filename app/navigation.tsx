@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { BackHandler, Text, View } from 'react-native';
 import { AiOverlay } from '../src/components/AiOverlay';
 import { AppShell } from '../src/components/AppShell';
 import { AppsView } from '../src/components/AppsView';
@@ -53,6 +53,7 @@ function parseCoord(value: string | number | null | undefined) {
 
 export default function NavigationScreen() {
   const router = useRouter();
+  const navigation = useNavigation();
   const params = useLocalSearchParams<{ destination?: string; lat?: string; lon?: string }>();
   const { colors } = useTheme();
   const units = useAppStore((s) => s.units);
@@ -77,6 +78,8 @@ export default function NavigationScreen() {
   const [phase, setPhase] = useState<Phase>('preview');
   const [search, setSearch] = useState<SearchKind | null>(null);
   const [origin, setOrigin] = useState<{ coordinate: LatLng; name: string } | null>(null);
+  // Latch the first known start so live GPS updates don't repeatedly refetch routes.
+  const [routeOrigin, setRouteOrigin] = useState<LatLng | null>(null);
   const [selectedDestination, setSelectedDestination] = useState<PlaceResult | null>(null);
   const [finished, setFinished] = useState(false);
   const [resumeDistance, setResumeDistance] = useState<number | null>(null);
@@ -92,6 +95,15 @@ export default function NavigationScreen() {
   const routedFor = useRef<string | null>(null);
   const simDistanceRef = useRef(0);
   const arrivalRef = useRef(false);
+  // True only for intentional exits (I've arrived / explicit leave) so system
+  // swipe/hardware back can be intercepted and converted into pause/preview.
+  const allowSystemBackRef = useRef(false);
+  const phaseRef = useRef(phase);
+  const appsOpenRef = useRef(appsOpen);
+  const searchRef = useRef(search);
+  phaseRef.current = phase;
+  appsOpenRef.current = appsOpen;
+  searchRef.current = search;
 
   const destinationPlace = useMemo<PlaceResult | null>(() => {
     const lat = selectedDestination?.coordinate.latitude ?? parseCoord(params.lat ?? savedDestinationLat);
@@ -130,10 +142,15 @@ export default function NavigationScreen() {
     return stop;
   }, [applyLocation, origin, phase, resumeDistance, setError, simulating]);
 
-  const desiredOrigin = origin?.coordinate ?? current;
+  useEffect(() => {
+    if (origin || routeOrigin || !current) return;
+    setRouteOrigin(current);
+  }, [current, origin, routeOrigin]);
+
+  const desiredOrigin = origin?.coordinate ?? routeOrigin;
   useEffect(() => {
     if (!desiredOrigin || !destinationPlace || arrivalRef.current) return;
-    const key = `${desiredOrigin.latitude.toFixed(6)},${desiredOrigin.longitude.toFixed(6)}->${destinationPlace.coordinate.latitude.toFixed(6)},${destinationPlace.coordinate.longitude.toFixed(6)}`;
+    const key = `${desiredOrigin.latitude.toFixed(5)},${desiredOrigin.longitude.toFixed(5)}->${destinationPlace.coordinate.latitude.toFixed(6)},${destinationPlace.coordinate.longitude.toFixed(6)}`;
     if (routedFor.current === key) return;
     routedFor.current = key;
     setLoading(true);
@@ -258,6 +275,7 @@ export default function NavigationScreen() {
 
   const handlePickCurrentLocation = useCallback(() => {
     setOrigin(null);
+    setRouteOrigin(null);
     setResumeDistance(null);
     setSimulating(false);
     setSearch(null);
@@ -266,7 +284,10 @@ export default function NavigationScreen() {
     setPhase('preview');
     setFollow(false);
     getCurrentLocation()
-      .then(applyLocation)
+      .then((coord) => {
+        applyLocation(coord);
+        setRouteOrigin(coord);
+      })
       .catch((e) => setError(e instanceof Error ? e.message : 'Location unavailable'));
   }, [applyLocation, setError, setFollow]);
 
@@ -292,7 +313,32 @@ export default function NavigationScreen() {
     setFollow(false);
   }, [projection, setFollow]);
 
+  // Shared handler for D-pad Back and system back (gesture/hardware).
+  const handleBack = useCallback(() => {
+    if (appsOpenRef.current) {
+      setAppsOpen(false);
+      return true;
+    }
+    if (searchRef.current) {
+      setSearch(null);
+      return true;
+    }
+    // Arrived -> completed From/To preview. Active -> paused preview.
+    if (phaseRef.current === 'complete') {
+      setPhase('preview');
+      setFollow(false);
+      return true;
+    }
+    if (phaseRef.current === 'active') {
+      pauseNavigation();
+      return true;
+    }
+    // Preview: allow the route to leave.
+    return false;
+  }, [pauseNavigation, setFollow]);
+
   const stopNavigation = useCallback(() => {
+    allowSystemBackRef.current = true;
     setSimulating(false);
     clearDestination();
     setSelectedDestination(null);
@@ -301,6 +347,38 @@ export default function NavigationScreen() {
     useNavigationStore.getState().clear();
     router.back();
   }, [clearDestination, router]);
+
+  // Phone swipe-back / Android hardware back bypass the focus-scope handler.
+  // Intercept removal and treat it like a normal Back action.
+  useEffect(() => {
+    const nav = navigation as unknown as {
+      addListener: (
+        event: 'beforeRemove',
+        cb: (e: { preventDefault: () => void; data?: { action?: { type?: string } } }) => void,
+      ) => () => void;
+    };
+    const unsubscribe = nav.addListener('beforeRemove', (event) => {
+      if (allowSystemBackRef.current) return;
+      const action = event.data?.action;
+      // Let programmatic replace/reset flows through; only guard back-like removal.
+      if (action?.type && action.type !== 'GO_BACK' && action.type !== 'POP') return;
+      if (handleBack()) {
+        event.preventDefault();
+        return;
+      }
+      allowSystemBackRef.current = true;
+    });
+    return unsubscribe;
+  }, [handleBack, navigation]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (handleBack()) return true;
+      stopNavigation();
+      return true;
+    });
+    return () => sub.remove();
+  }, [handleBack, stopNavigation]);
 
   // Simulated or live arrival stays on screen: the finished view shows the
   // destination pin, the road position, and the two follow-up actions.
@@ -411,24 +489,7 @@ export default function NavigationScreen() {
       }
     },
     onBack: () => {
-      if (appsOpen) {
-        setAppsOpen(false);
-        return true;
-      }
-      if (search) {
-        setSearch(null);
-        return true;
-      }
-      // Arrived -> From/To preview. Preview -> main. Active -> paused preview.
-      if (complete) {
-        setPhase('preview');
-        setFollow(false);
-        return true;
-      }
-      if (phase === 'active') {
-        pauseNavigation();
-        return true;
-      }
+      if (handleBack()) return true;
       stopNavigation();
       return true;
     },

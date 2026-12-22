@@ -1,3 +1,4 @@
+import { GOOGLE_MAPS_KEY, hasGoogleKey } from '../config/maps';
 import type { LatLng } from './location';
 
 export type PlaceResult = {
@@ -37,30 +38,204 @@ export type RouteProjection = {
 
 const NOMINATIM = 'https://nominatim.openstreetmap.org';
 const OSRM = 'https://router.project-osrm.org';
+const GOOGLE_PLACES_SEARCH = 'https://places.googleapis.com/v1/places:searchText';
+const SEARCH_LIMIT = 8;
+const LOCAL_RADIUS_METERS = 50000;
+// Hard stops for the personal-use setup: cap billed Google requests per app
+// session, cache repeated queries, and time out stalled requests.
+const MAX_GOOGLE_SEARCHES_PER_SESSION = 50;
+const GOOGLE_SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_GOOGLE_CACHE_ENTRIES = 100;
+const GOOGLE_SEARCH_TIMEOUT_MS = 8000;
 
 const headers = {
   Accept: 'application/json',
   'User-Agent': 'Wheely/1.0 (motorcycle navigation app)',
 };
 
-export async function searchPlaces(query: string, near?: LatLng): Promise<PlaceResult[]> {
-  const trimmed = query.trim();
-  if (!trimmed) return [];
+let googleSearchCalls = 0;
+let googleSearchDisabled = false;
+const googleSearchCache = new Map<string, { expiresAt: number; results: PlaceResult[] }>();
+const googleInFlight = new Map<string, Promise<PlaceResult[]>>();
 
-  const params = new URLSearchParams({
-    q: trimmed,
-    format: 'jsonv2',
-    addressdetails: '1',
-    limit: '8',
-  });
-  if (near) {
-    // Bias around current position (rough 0.5 deg box).
-    const delta = 0.5;
-    params.set('viewbox', `${near.longitude - delta},${near.latitude + delta},${near.longitude + delta},${near.latitude - delta}`);
-    params.set('bounded', '0');
+function googleSearchKey(query: string, near?: LatLng) {
+  // Round location to ~2 km so small GPS drift doesn't create cache misses.
+  const location = near
+    ? `${Math.round(near.latitude * 50) / 50},${Math.round(near.longitude * 50) / 50}`
+    : 'any';
+  return `${query.trim().toLowerCase()}|${location}`;
+}
+
+function withTimeout(signal?: AbortSignal) {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), GOOGLE_SEARCH_TIMEOUT_MS);
+  return {
+    signal: controller.signal,
+    clear: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+    },
+  };
+}
+
+export function isAbortError(error: unknown) {
+  return error instanceof Error && error.name === 'AbortError';
+}
+
+function normalizePlace(place: PlaceResult, near?: LatLng): PlaceResult & { distance?: number } {
+  const distance = near ? distanceMeters(near, place.coordinate) : undefined;
+  return { ...place, distance };
+}
+
+function sortPlacesByDistance(places: PlaceResult[], near?: LatLng) {
+  if (!near) return places;
+  return [...places]
+    .map((place) => normalizePlace(place, near))
+    .sort((a, b) => (a.distance ?? Number.POSITIVE_INFINITY) - (b.distance ?? Number.POSITIVE_INFINITY))
+    .map(({ distance: _distance, ...place }) => place);
+}
+
+function dedupePlaces(places: PlaceResult[]) {
+  const seen = new Set<string>();
+  const out: PlaceResult[] = [];
+  for (const place of places) {
+    const key = `${place.name.toLowerCase()}|${place.coordinate.latitude.toFixed(4)}|${place.coordinate.longitude.toFixed(4)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(place);
+  }
+  return out;
+}
+
+async function searchGooglePlaces(query: string, near?: LatLng, signal?: AbortSignal): Promise<PlaceResult[]> {
+  if (!hasGoogleKey || googleSearchDisabled) return [];
+
+  const key = googleSearchKey(query, near);
+  const cached = googleSearchCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.results;
+  if (cached) googleSearchCache.delete(key);
+
+  const pending = googleInFlight.get(key);
+  if (pending) return pending;
+
+  if (googleSearchCalls >= MAX_GOOGLE_SEARCHES_PER_SESSION) {
+    googleSearchDisabled = true;
+    return [];
   }
 
-  const response = await fetch(`${NOMINATIM}/search?${params.toString()}`, { headers });
+  const request = (async () => {
+    const body: Record<string, unknown> = {
+      textQuery: query,
+      pageSize: SEARCH_LIMIT,
+      // Return nearby matches first when we know the rider location.
+      ...(near
+        ? {
+            locationBias: {
+              circle: {
+                center: { latitude: near.latitude, longitude: near.longitude },
+                radius: LOCAL_RADIUS_METERS,
+              },
+            },
+            rankPreference: 'DISTANCE',
+          }
+        : {}),
+    };
+
+    const timeout = withTimeout(signal);
+    googleSearchCalls += 1;
+    try {
+      const response = await fetch(GOOGLE_PLACES_SEARCH, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': GOOGLE_MAPS_KEY,
+          // Keep the response small and cheap (Basic fields only).
+          'X-Goog-FieldMask':
+            'places.id,places.displayName,places.formattedAddress,places.shortFormattedAddress,places.location',
+        },
+        body: JSON.stringify(body),
+        signal: timeout.signal,
+      });
+
+      // Don't keep hitting a quota/billing/key-restricted endpoint this session.
+      if (response.status === 402 || response.status === 403 || response.status === 429) {
+        googleSearchDisabled = true;
+      }
+      if (!response.ok) {
+        throw new Error(`Google Places search failed (${response.status})`);
+      }
+
+      const data = (await response.json()) as {
+        places?: Array<{
+          id?: string;
+          displayName?: { text?: string };
+          formattedAddress?: string;
+          shortFormattedAddress?: string;
+          location?: { latitude?: number; longitude?: number };
+        }>;
+      };
+
+      const places = (data.places ?? [])
+        .map((item) => {
+          const latitude = item.location?.latitude;
+          const longitude = item.location?.longitude;
+          const name = item.displayName?.text?.trim();
+          if (!name || typeof latitude !== 'number' || typeof longitude !== 'number') return null;
+          const subtitle =
+            item.shortFormattedAddress?.trim() ||
+            item.formattedAddress?.trim() ||
+            'Location';
+          return {
+            id: item.id ? `google:${item.id}` : `google:${name}:${latitude}:${longitude}`,
+            name,
+            subtitle,
+            coordinate: { latitude, longitude },
+          } satisfies PlaceResult;
+        })
+        .filter((place): place is PlaceResult => place !== null);
+
+      const results = sortPlacesByDistance(dedupePlaces(places), near).slice(0, SEARCH_LIMIT);
+      // Cache empty results briefly too so a no-match query isn't rebilled on retry.
+      const ttl = results.length > 0 ? GOOGLE_SEARCH_CACHE_TTL_MS : 2 * 60 * 1000;
+      if (googleSearchCache.size >= MAX_GOOGLE_CACHE_ENTRIES) {
+        const oldest = googleSearchCache.keys().next().value;
+        if (oldest !== undefined) googleSearchCache.delete(oldest);
+      }
+      googleSearchCache.set(key, { expiresAt: Date.now() + ttl, results });
+      return results;
+    } finally {
+      timeout.clear();
+    }
+  })();
+
+  googleInFlight.set(key, request);
+  try {
+    return await request;
+  } finally {
+    googleInFlight.delete(key);
+  }
+}
+
+async function searchNominatim(query: string, near?: LatLng, bounded = false, signal?: AbortSignal): Promise<PlaceResult[]> {
+  const params = new URLSearchParams({
+    q: query,
+    format: 'jsonv2',
+    addressdetails: '1',
+    limit: String(SEARCH_LIMIT),
+  });
+  if (near) {
+    // Smaller local box for nearby-first results; global fallback uses a wider bias.
+    const delta = bounded ? 0.35 : 0.8;
+    params.set('viewbox', `${near.longitude - delta},${near.latitude + delta},${near.longitude + delta},${near.latitude - delta}`);
+    params.set('bounded', bounded ? '1' : '0');
+  }
+
+  const response = await fetch(`${NOMINATIM}/search?${params.toString()}`, { headers, signal });
   if (!response.ok) throw new Error(`Search failed (${response.status})`);
   const data = (await response.json()) as Array<{
     place_id: number;
@@ -71,17 +246,56 @@ export async function searchPlaces(query: string, near?: LatLng): Promise<PlaceR
     type?: string;
   }>;
 
-  return data.map((item) => {
+  const places = data.map((item) => {
     const parts = item.display_name.split(',').map((part) => part.trim()).filter(Boolean);
-    const name = item.name || parts[0] || trimmed;
+    const name = item.name || parts[0] || query;
     const subtitle = parts.slice(1, 4).join(', ') || item.type || 'Location';
     return {
-      id: String(item.place_id),
+      id: `osm:${item.place_id}`,
       name,
       subtitle,
       coordinate: { latitude: Number(item.lat), longitude: Number(item.lon) },
-    };
+    } satisfies PlaceResult;
   });
+
+  return sortPlacesByDistance(dedupePlaces(places), near).slice(0, SEARCH_LIMIT);
+}
+
+export async function searchPlaces(
+  query: string,
+  near?: LatLng,
+  signal?: AbortSignal,
+): Promise<PlaceResult[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+  if (signal?.aborted) {
+    const error = new Error('Aborted');
+    error.name = 'AbortError';
+    throw error;
+  }
+
+  if (hasGoogleKey) {
+    try {
+      const googleResults = await searchGooglePlaces(trimmed, near, signal);
+      if (googleResults.length > 0) return googleResults;
+    } catch (error) {
+      if (isAbortError(error) || signal?.aborted) throw error;
+      // Fall back to OSM search when Google Places is unavailable/misconfigured.
+    }
+  }
+
+  // Nearby-first OSM fallback: prefer local bounded matches, then global bias.
+  if (near) {
+    try {
+      const local = await searchNominatim(trimmed, near, true, signal);
+      if (local.length > 0) return local;
+    } catch (error) {
+      if (isAbortError(error) || signal?.aborted) throw error;
+      // Continue to global fallback below.
+    }
+  }
+
+  return searchNominatim(trimmed, near, false, signal);
 }
 
 export async function fetchRoute(origin: LatLng, destination: PlaceResult): Promise<RoutePlan> {

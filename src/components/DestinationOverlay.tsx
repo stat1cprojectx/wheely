@@ -1,12 +1,15 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useFocusScope } from '../input/useFocusScope';
 import { useAppStore, type SavedPlace } from '../store/appStore';
-import { searchPlaces, type PlaceResult } from '../services/routing';
+import { isAbortError, searchPlaces, type PlaceResult } from '../services/routing';
 import { getCurrentLocation, type LatLng } from '../services/location';
 import { radius, spacing, type, useTheme } from '../theme/tokens';
 import { Focusable } from './Focusable';
+
+const SEARCH_DEBOUNCE_MS = 600;
+const MIN_SEARCH_CHARS = 3;
 
 type Props = {
   onClose: () => void;
@@ -37,19 +40,51 @@ export function DestinationOverlay({
   const [error, setError] = useState<string | null>(null);
   const [near, setNear] = useState<LatLng | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const controllerRef = useRef<AbortController | null>(null);
+  const inFlightRef = useRef<{ key: string; promise: Promise<PlaceResult[]> } | null>(null);
+  const resultsKeyRef = useRef<string | null>(null);
   const setTextEditing = useAppStore((s) => s.setTextEditing);
   const homePlace = useAppStore((s) => s.homePlace);
   const workPlace = useAppStore((s) => s.workPlace);
 
   useEffect(() => {
     getCurrentLocation().then(setNear).catch(() => undefined);
+    return () => controllerRef.current?.abort();
   }, []);
+
+  const searchKey = useCallback(
+    (text: string, coord?: LatLng) =>
+      `${text.trim().toLowerCase()}|${coord ? `${coord.latitude.toFixed(2)},${coord.longitude.toFixed(2)}` : ''}`,
+    [],
+  );
+
+  // One in-flight request per query/location; abort stale work when the query changes.
+  const runSearch = useCallback(
+    (trimmed: string, coord?: LatLng) => {
+      const key = searchKey(trimmed, coord);
+      if (inFlightRef.current?.key === key) return inFlightRef.current.promise;
+      controllerRef.current?.abort();
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      const promise = searchPlaces(trimmed, coord, controller.signal);
+      inFlightRef.current = { key, promise };
+      const clearInFlight = () => {
+        if (inFlightRef.current?.promise === promise) inFlightRef.current = null;
+      };
+      promise.then(clearInFlight, clearInFlight);
+      return promise;
+    },
+    [searchKey],
+  );
 
   useEffect(() => {
     const trimmed = query.trim();
-    if (trimmed.length < 2) {
+    const key = searchKey(trimmed, near ?? undefined);
+    if (trimmed.length < MIN_SEARCH_CHARS) {
       setResults([]);
+      resultsKeyRef.current = null;
       setError(null);
+      setLoading(false);
       return;
     }
     let cancelled = false;
@@ -57,19 +92,25 @@ export function DestinationOverlay({
       setLoading(true);
       setError(null);
       try {
-        const found = await searchPlaces(trimmed, near ?? undefined);
-        if (!cancelled) setResults(found);
+        const found = await runSearch(trimmed, near ?? undefined);
+        if (!cancelled) {
+          resultsKeyRef.current = key;
+          setResults(found);
+        }
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : 'Search failed');
+        if (!cancelled && !isAbortError(e)) {
+          setError(e instanceof Error ? e.message : 'Search failed');
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
-    }, 350);
+    }, SEARCH_DEBOUNCE_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      controllerRef.current?.abort();
     };
-  }, [near, query]);
+  }, [near, query, runSearch, searchKey]);
 
   const savedItems = useMemo(() => {
     const items: Array<{ id: string; label: string; place: SavedPlace | null; icon: keyof typeof MaterialIcons.glyphMap; color: string }> = [
@@ -91,15 +132,19 @@ export function DestinationOverlay({
 
   const submitSearch = async () => {
     const trimmed = query.trim();
-    if (!trimmed) return;
+    if (!trimmed || submitting) return;
     setSubmitting(true);
     setError(null);
     try {
-      const found = results.length > 0 ? results : await searchPlaces(trimmed, near ?? undefined);
+      const key = searchKey(trimmed, near ?? undefined);
+      const found =
+        resultsKeyRef.current === key && results.length > 0
+          ? results
+          : await runSearch(trimmed, near ?? undefined);
       if (found.length > 0) onPick(found[0]);
       else setError('No places found.');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Search failed');
+      if (!isAbortError(e)) setError(e instanceof Error ? e.message : 'Search failed');
     } finally {
       setSubmitting(false);
     }
