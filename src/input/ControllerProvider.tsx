@@ -1,4 +1,3 @@
-import Constants, { AppOwnership, ExecutionEnvironment } from 'expo-constants';
 import * as Haptics from 'expo-haptics';
 import React, {
   createContext,
@@ -11,6 +10,7 @@ import React, {
   type ComponentType,
   type ReactNode,
 } from 'react';
+import { isExpoGo as detectExpoGo } from '../config/runtime';
 import type { ButtonEvent, ScopeRef } from './types';
 
 type ControllerContextValue = {
@@ -25,19 +25,6 @@ type ControllerContextValue = {
 type BridgeProps = { onButton: (event: ButtonEvent) => void };
 
 const ControllerContext = createContext<ControllerContextValue | null>(null);
-
-/** SDK 58 deprecates appOwnership, so check every Expo Go signal. */
-function detectExpoGo() {
-  const constants = Constants as typeof Constants & {
-    expoGoConfig?: unknown;
-    expoVersion?: string | null;
-  };
-  return (
-    constants.appOwnership === AppOwnership.Expo ||
-    constants.expoGoConfig != null ||
-    constants.expoVersion != null
-  );
-}
 
 export function useController() {
   const value = useContext(ControllerContext);
@@ -63,13 +50,6 @@ export function ControllerProvider({ children }: { children: ReactNode }) {
   const [hidAvailable, setHidAvailable] = useState(true);
   const [NativeBridge, setNativeBridge] = useState<ComponentType<BridgeProps> | null>(null);
   const isExpoGo = detectExpoGo();
-
-  console.log('[Wheely] controller env', {
-    appOwnership: Constants.appOwnership,
-    executionEnvironment: Constants.executionEnvironment,
-    isStoreClient: Constants.executionEnvironment === ExecutionEnvironment.StoreClient,
-    isExpoGo,
-  });
 
   // expo-key-event throws at import time in Expo Go. Skip it entirely there so
   // the rest of the app (including the on-screen test pad) keeps working.

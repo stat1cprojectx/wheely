@@ -93,9 +93,7 @@ export function MapSurface({
 
   return (
     <View style={{ position: 'absolute', inset: 0 }}>
-      {expoGo || (!hasGoogleKey && !mapLibre) ? (
-        <RealMap {...common} />
-      ) : hasGoogleKey ? (
+      {hasGoogleKey ? (
         <GoogleNative {...common} />
       ) : mapLibre ? (
         <mapLibre.MapLibreMap {...common} />
@@ -106,7 +104,7 @@ export function MapSurface({
   );
 }
 
-/** Legacy optional surface, only active when a Google key is explicitly configured. */
+/** Used whenever a Google key is configured (react-native-maps works in Expo Go too). */
 function GoogleNative(props: Props) {
   const { GoogleMapView } = require('./GoogleMapView') as typeof import('./GoogleMapView');
   return <GoogleMapView {...props} />;

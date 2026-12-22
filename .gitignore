@@ -13,3 +13,5 @@ ios/
 
 expo-env.d.ts
 # @end expo-cli
+# local device screenshots (contain location)
+example screenshots/

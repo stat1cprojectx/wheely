@@ -19,6 +19,8 @@ export type RouteStep = {
 };
 
 export type RoutePlan = {
+  /** 'google' is a two-wheeler route; 'osrm' is a car route on OpenStreetMap roads. */
+  source: 'google' | 'osrm';
   destination: PlaceResult;
   coordinates: LatLng[];
   distanceMeters: number;
@@ -52,7 +54,16 @@ export type RouteProjection = {
 const NOMINATIM = 'https://nominatim.openstreetmap.org';
 const OSRM = 'https://router.project-osrm.org';
 const GOOGLE_PLACES_SEARCH = 'https://places.googleapis.com/v1/places:searchText';
-const GOOGLE_DIRECTIONS = 'https://maps.googleapis.com/maps/api/directions/json';
+const GOOGLE_ROUTES = 'https://routes.googleapis.com/directions/v2:computeRoutes';
+// Only the fields we read; Routes API requires a mask.
+const GOOGLE_ROUTES_FIELDS = [
+  'routes.distanceMeters',
+  'routes.duration',
+  'routes.polyline.encodedPolyline',
+  'routes.legs.steps.distanceMeters',
+  'routes.legs.steps.startLocation',
+  'routes.legs.steps.navigationInstruction',
+].join(',');
 const SEARCH_LIMIT = 8;
 const LOCAL_RADIUS_METERS = 50000;
 // Hard stops for the personal-use setup: cap billed Google requests per app
@@ -62,12 +73,12 @@ const GOOGLE_SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_GOOGLE_CACHE_ENTRIES = 100;
 const GOOGLE_SEARCH_TIMEOUT_MS = 8000;
 
-// Separate, tighter budget for live-traffic Directions calls (recalculations
-// happen frequently, so cache briefly and never bill indefinitely).
-const MAX_GOOGLE_DIRECTIONS_PER_SESSION = 20;
-const GOOGLE_DIRECTIONS_CACHE_TTL_MS = 2 * 60 * 1000;
-const MAX_GOOGLE_DIRECTIONS_CACHE_ENTRIES = 30;
-const GOOGLE_DIRECTIONS_TIMEOUT_MS = 8000;
+// Separate budget for live-traffic two-wheeler routes (recalculations happen
+// frequently, so cache briefly and never bill indefinitely).
+const MAX_GOOGLE_ROUTES_PER_SESSION = 50;
+const GOOGLE_ROUTES_CACHE_TTL_MS = 2 * 60 * 1000;
+const MAX_GOOGLE_ROUTES_CACHE_ENTRIES = 30;
+const GOOGLE_ROUTES_TIMEOUT_MS = 8000;
 
 // Google Roads API is used only for snapping free-form map pins onto Google's
 // road graph (India flyovers/service roads often differ from OSM). Keep a small
@@ -90,10 +101,10 @@ let googleSearchDisabled = false;
 const googleSearchCache = new Map<string, { expiresAt: number; results: PlaceResult[] }>();
 const googleInFlight = new Map<string, Promise<PlaceResult[]>>();
 
-let googleDirectionsCalls = 0;
-let googleDirectionsDisabled = false;
-const googleDirectionsCache = new Map<string, { expiresAt: number; plan: RoutePlan }>();
-const googleDirectionsInFlight = new Map<string, Promise<RoutePlan>>();
+let googleRoutesCalls = 0;
+let googleRoutesDisabled = false;
+const googleRoutesCache = new Map<string, { expiresAt: number; plan: RoutePlan }>();
+const googleRoutesInFlight = new Map<string, Promise<RoutePlan>>();
 
 let googleRoadsCalls = 0;
 let googleRoadsDisabled = false;
@@ -565,7 +576,7 @@ export function chooseBestRide(plans: RoutePlan[]): RoutePlan {
 }
 
 function directionsCacheKey(origin: LatLng, destination: PlaceResult) {
-  const round = (value: number) => Math.round(value * 1000) / 1000;
+  const round = (value: number) => Math.round(value * 10000) / 10000;
   return `${round(origin.latitude)},${round(origin.longitude)}->${round(destination.coordinate.latitude)},${round(destination.coordinate.longitude)}`;
 }
 
@@ -597,18 +608,9 @@ function decodePolyline(encoded: string): LatLng[] {
   return points;
 }
 
-function stripHtml(value: string | undefined) {
-  return (value ?? '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-/** Google Directions marks road names in <b> tags inside html_instructions. */
-function extractRoadName(html: string | undefined) {
-  const match = html?.match(/<b[^>]*>([^<]+)<\/b>/i);
+/** Best-effort road name from "Turn left onto X toward Y" style instructions. */
+function extractRoadName(instruction: string) {
+  const match = instruction.match(/\b(?:onto|on)\s+(?!the\s+(?:left|right)\b)(.+?)(?=\s+toward|$)/i);
   return match?.[1]?.trim() || undefined;
 }
 
@@ -656,145 +658,123 @@ function buildStepDistances(coordinates: LatLng[], steps: RouteStep[]): number[]
   });
 }
 
-async function fetchGoogleDirections(
+async function fetchGoogleRoute(
   origin: LatLng,
   destination: PlaceResult,
   signal?: AbortSignal,
 ): Promise<RoutePlan> {
-  if (!hasGoogleKey || googleDirectionsDisabled) throw new Error('Google Directions unavailable');
+  if (!hasGoogleKey) throw new Error('Google Routes unavailable');
   const key = directionsCacheKey(origin, destination);
-  const cached = googleDirectionsCache.get(key);
+  const cached = googleRoutesCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.plan;
-  if (cached) googleDirectionsCache.delete(key);
+  if (cached) googleRoutesCache.delete(key);
 
-  const pending = googleDirectionsInFlight.get(key);
+  const pending = googleRoutesInFlight.get(key);
   if (pending) return pending;
 
-  if (googleDirectionsCalls >= MAX_GOOGLE_DIRECTIONS_PER_SESSION) {
-    googleDirectionsDisabled = true;
-    throw new Error('Google Directions session limit reached');
+  if (googleRoutesDisabled) throw new Error('Google Routes unavailable');
+  if (googleRoutesCalls >= MAX_GOOGLE_ROUTES_PER_SESSION) {
+    googleRoutesDisabled = true;
+    throw new Error('Google Routes session limit reached');
   }
 
   const request = (async () => {
-    const params = new URLSearchParams({
-      origin: `${origin.latitude},${origin.longitude}`,
-      destination: `${destination.coordinate.latitude},${destination.coordinate.longitude}`,
-      mode: 'driving',
-      departure_time: 'now',
-      traffic_model: 'best_guess',
-      alternatives: 'true',
-      key: GOOGLE_MAPS_KEY,
-    });
-    const timeout = withTimeout(signal, GOOGLE_DIRECTIONS_TIMEOUT_MS);
-    googleDirectionsCalls += 1;
+    const waypoint = ({ latitude, longitude }: LatLng) => ({ location: { latLng: { latitude, longitude } } });
+    const timeout = withTimeout(signal, GOOGLE_ROUTES_TIMEOUT_MS);
+    googleRoutesCalls += 1;
     try {
-      const response = await fetch(`${GOOGLE_DIRECTIONS}?${params.toString()}`, { signal: timeout.signal });
+      const response = await fetch(GOOGLE_ROUTES, {
+        method: 'POST',
+        signal: timeout.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': GOOGLE_MAPS_KEY,
+          'X-Goog-FieldMask': GOOGLE_ROUTES_FIELDS,
+        },
+        body: JSON.stringify({
+          origin: waypoint(origin),
+          destination: waypoint(destination.coordinate),
+          travelMode: 'TWO_WHEELER',
+          routingPreference: 'TRAFFIC_AWARE',
+          computeAlternativeRoutes: true,
+          // The default "overview" line cuts corners and drifts off the road.
+          polylineQuality: 'HIGH_QUALITY',
+          languageCode: 'en-IN',
+        }),
+      });
       if (response.status === 402 || response.status === 403 || response.status === 429) {
-        googleDirectionsDisabled = true;
+        googleRoutesDisabled = true;
       }
-      if (!response.ok) throw new Error(`Directions failed (${response.status})`);
+      if (!response.ok) throw new Error(`Routes failed (${response.status})`);
+      // Zero values and empty fields are omitted from the JSON.
       const data = (await response.json()) as {
-        status?: string;
         routes?: Array<{
-          overview_polyline?: { points?: string };
+          distanceMeters?: number;
+          duration?: string;
+          polyline?: { encodedPolyline?: string };
           legs?: Array<{
-            distance?: { value: number };
-            duration?: { value: number };
-            duration_in_traffic?: { value: number };
             steps?: Array<{
-              html_instructions?: string;
-              distance?: { value: number };
-              start_location?: { lat: number; lng: number };
-              polyline?: { points?: string };
+              distanceMeters?: number;
+              startLocation?: { latLng?: { latitude: number; longitude: number } };
+              navigationInstruction?: { maneuver?: string; instructions?: string };
             }>;
           }>;
         }>;
       };
-      if (data.status !== 'OK' || !data.routes?.length) throw new Error('No route found.');
 
-      const plans = data.routes
-        .map((route) => {
-          const leg = route.legs?.[0];
-          if (!leg) return null;
-          const points = route.overview_polyline?.points;
-          const durationSeconds = leg.duration_in_traffic?.value ?? leg.duration?.value;
-          const legDistanceMeters = leg.distance?.value;
-          if (durationSeconds == null || legDistanceMeters == null) return null;
-          // Overview polylines are generalized and cut corners at flyovers,
-          // slip roads and dense intersections. Concatenate the per-step
-          // polylines instead so the drawn line follows Google's road geometry.
-          const stepPoints = (leg.steps ?? [])
-            .map((step) => (step.polyline?.points ? decodePolyline(step.polyline.points) : []))
-            .filter((chunk) => chunk.length > 0);
-          let coordinates: LatLng[] = [];
-          for (const chunk of stepPoints) {
-            for (const point of chunk) {
-              const last = coordinates[coordinates.length - 1];
-              if (
-                last &&
-                Math.abs(last.latitude - point.latitude) < 1e-6 &&
-                Math.abs(last.longitude - point.longitude) < 1e-6
-              ) {
-                continue;
-              }
-              coordinates.push(point);
-            }
-          }
-          const pathMeters = (pts: LatLng[]) => {
-            let total = 0;
-            for (let i = 0; i < pts.length - 1; i += 1) total += distanceMeters(pts[i], pts[i + 1]);
-            return total;
-          };
-          // If step geometry is missing/degenerate, fall back to overview polyline.
-          if (coordinates.length < 2 || pathMeters(coordinates) < Math.max(25, legDistanceMeters * 0.2)) {
-            const overview = points ? decodePolyline(points) : [];
-            if (overview.length >= 2) coordinates = overview;
-          }
-          if (coordinates.length < 2 || pathMeters(coordinates) < 5) return null;
-          const steps = (leg.steps ?? []).map((step) => {
-            const instruction = stripHtml(step.html_instructions);
+      const plans = (data.routes ?? []).flatMap((route): RoutePlan[] => {
+        const encoded = route.polyline?.encodedPolyline;
+        const coordinates = encoded ? decodePolyline(encoded) : [];
+        const durationSeconds = Number.parseFloat(route.duration ?? '');
+        const totalMeters = route.distanceMeters;
+        if (coordinates.length < 2 || !Number.isFinite(durationSeconds) || !totalMeters) return [];
+        const steps: RouteStep[] = (route.legs ?? []).flatMap((leg) =>
+          (leg.steps ?? []).map((step) => {
+            // Extra lines ("Pass by ...") don't fit the one-line turn banner.
+            const instruction = step.navigationInstruction?.instructions?.split('\n')[0]?.trim() ?? '';
             return {
               instruction: instruction || `Continue toward ${destination.name}`,
-              distanceMeters: step.distance?.value ?? 0,
-              location: step.start_location
-                ? { latitude: step.start_location.lat, longitude: step.start_location.lng }
-                : origin,
-              maneuver: INTERSECTION_MANEUVER_PATTERN.test(instruction) ? 'turn' : undefined,
-              road: extractRoadName(step.html_instructions),
+              distanceMeters: step.distanceMeters ?? 0,
+              location: step.startLocation?.latLng ?? origin,
+              maneuver: step.navigationInstruction?.maneuver,
+              road: extractRoadName(instruction),
             };
-          });
-          const finalSteps =
-            steps.length > 0
-              ? steps
-              : [{ instruction: `Head to ${destination.name}`, distanceMeters: legDistanceMeters, location: origin }];
-          return {
+          }),
+        );
+        const finalSteps =
+          steps.length > 0
+            ? steps
+            : [{ instruction: `Head to ${destination.name}`, distanceMeters: totalMeters, location: origin }];
+        return [
+          {
+            source: 'google',
             destination,
             coordinates,
-            distanceMeters: legDistanceMeters,
+            distanceMeters: totalMeters,
             durationSeconds,
             steps: finalSteps,
             stepDistances: buildStepDistances(coordinates, finalSteps),
-          } satisfies RoutePlan;
-        })
-        .filter((plan): plan is RoutePlan => plan !== null);
+          },
+        ];
+      });
 
       const best = chooseBestRide(plans);
-      if (googleDirectionsCache.size >= MAX_GOOGLE_DIRECTIONS_CACHE_ENTRIES) {
-        const oldest = googleDirectionsCache.keys().next().value;
-        if (oldest !== undefined) googleDirectionsCache.delete(oldest);
+      if (googleRoutesCache.size >= MAX_GOOGLE_ROUTES_CACHE_ENTRIES) {
+        const oldest = googleRoutesCache.keys().next().value;
+        if (oldest !== undefined) googleRoutesCache.delete(oldest);
       }
-      googleDirectionsCache.set(key, { expiresAt: Date.now() + GOOGLE_DIRECTIONS_CACHE_TTL_MS, plan: best });
+      googleRoutesCache.set(key, { expiresAt: Date.now() + GOOGLE_ROUTES_CACHE_TTL_MS, plan: best });
       return best;
     } finally {
       timeout.clear();
     }
   })();
 
-  googleDirectionsInFlight.set(key, request);
+  googleRoutesInFlight.set(key, request);
   try {
     return await request;
   } finally {
-    googleDirectionsInFlight.delete(key);
+    googleRoutesInFlight.delete(key);
   }
 }
 
@@ -846,6 +826,7 @@ async function fetchOsrmRoute(
         ? steps
         : [{ instruction: `Head to ${destination.name}`, distanceMeters: route.distance, location: origin }];
     return {
+      source: 'osrm',
       destination,
       coordinates,
       distanceMeters: route.distance,
@@ -865,13 +846,25 @@ export async function fetchRoute(
 ): Promise<RoutePlan> {
   if (hasGoogleKey) {
     try {
-      return await fetchGoogleDirections(origin, destination, signal);
+      return await fetchGoogleRoute(origin, destination, signal);
     } catch (error) {
       if (isAbortError(error) || signal?.aborted) throw error;
-      // Fall back to OSRM alternatives when Directions is unavailable or capped.
+      // Fall back to OSRM; the UI labels it as a backup route.
+      console.warn('[Wheely] Google route failed, using OSRM:', error instanceof Error ? error.message : error);
     }
   }
   return fetchOsrmRoute(origin, destination, signal);
+}
+
+/**
+ * Line to show with a displayed route. Google requires a warning on two-wheeler
+ * routes; the backup label explains a car route that may sit off Google's roads.
+ */
+export function routeNotice(plan: RoutePlan | null): string | null {
+  if (!hasGoogleKey || !plan) return null;
+  return plan.source === 'google'
+    ? 'Two-wheeler route (beta) • follow road signs'
+    : 'Backup car route • may not match the map';
 }
 
 export function formatDistance(meters: number, units: 'US' | 'METRIC') {

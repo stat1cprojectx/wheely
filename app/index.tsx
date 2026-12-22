@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { AiOverlay } from '../src/components/AiOverlay';
 import { AppShell } from '../src/components/AppShell';
-import { AppsView } from '../src/components/AppsView';
 import { Dock } from '../src/components/Dock';
 import { MediaCard } from '../src/components/MediaCard';
 import { QuickActions } from '../src/components/QuickActions';
@@ -17,12 +16,7 @@ const TRACKS = [
   { title: 'Nightcall', artist: 'Kavinsky • OutRun' },
 ];
 
-const BASE_ORDER = ['where-to', 'home', 'work', 'call', 'prev', 'play', 'next', 'ask-ai', 'more'];
-const APPS_ORDER = [
-  'where-to', 'home', 'work',
-  'apps-home', 'apps-alex', 'apps-coffee', 'apps-podcasts', 'apps-settings',
-  'ask-ai', 'more',
-];
+const ORDER = ['where-to', 'home', 'work', 'call', 'prev', 'play', 'next', 'ask-ai', 'more'];
 
 export default function LandingScreen() {
   const router = useRouter();
@@ -32,7 +26,6 @@ export default function LandingScreen() {
   const setDestination = useAppStore((s) => s.setDestination);
   const [showAi, setShowAi] = useState(false);
   const [showCall, setShowCall] = useState(false);
-  const [appsOpen, setAppsOpen] = useState(false);
   const [playing, setPlaying] = useState(true);
   const [trackIndex, setTrackIndex] = useState(0);
   const prevTrack = () => setTrackIndex((i) => (i - 1 + TRACKS.length) % TRACKS.length);
@@ -41,7 +34,6 @@ export default function LandingScreen() {
   // All destination search, map picking, preview, and riding live on
   // /navigation; landing stays a clean stacked menu of shortcuts, media, and dock.
   const openSearch = (initialQuery?: string, saveAs?: 'home' | 'work') => {
-    setAppsOpen(false);
     setShowAi(false);
     setShowCall(false);
     router.push({
@@ -64,7 +56,6 @@ export default function LandingScreen() {
       latitude: place.latitude,
       longitude: place.longitude,
     });
-    setAppsOpen(false);
     setShowAi(false);
     setShowCall(false);
     router.push({
@@ -78,10 +69,17 @@ export default function LandingScreen() {
     });
   };
 
+  const openMore = () => {
+    // Close overlays first: their higher-priority focus scope would steal More's buttons.
+    setShowAi(false);
+    setShowCall(false);
+    router.push('/more');
+  };
+
   const focus = useFocusScope({
     id: 'landing',
     priority: 0,
-    order: appsOpen ? APPS_ORDER : BASE_ORDER,
+    order: ORDER,
     initial: 'where-to',
     onEnter: (id) => {
       switch (id) {
@@ -93,12 +91,7 @@ export default function LandingScreen() {
         case 'play': setPlaying((v) => !v); return;
         case 'next': nextTrack(); return;
         case 'ask-ai': setShowAi((v) => !v); return;
-        case 'more': setAppsOpen((v) => !v); return;
-        case 'apps-home': startSaved('home'); return;
-        case 'apps-alex': setShowCall(true); return;
-        case 'apps-coffee': openSearch('coffee'); return;
-        case 'apps-podcasts': setPlaying((v) => !v); return;
-        case 'apps-settings': router.push('/settings'); return;
+        case 'more': openMore(); return;
       }
     },
     onBack: () => {
@@ -110,17 +103,13 @@ export default function LandingScreen() {
         setShowAi(false);
         return true;
       }
-      if (appsOpen) {
-        setAppsOpen(false);
-        return true;
-      }
       return true;
     },
   });
 
   return (
     <AppShell
-      footer={<Dock focus={focus} onAskAi={() => setShowAi((v) => !v)} onMore={() => setAppsOpen((v) => !v)} moreActive={appsOpen} />}
+      footer={<Dock focus={focus} onAskAi={() => setShowAi((v) => !v)} onMore={openMore} />}
     >
       <View style={{ flex: 1, minHeight: 0, flexDirection: 'column', gap: spacing.sm }}>
         <QuickActions
@@ -134,27 +123,15 @@ export default function LandingScreen() {
         />
 
         <View style={{ flex: 2, minHeight: 0, justifyContent: 'center' }}>
-          {appsOpen ? (
-            <AppsView
-              focus={focus}
-              onHome={() => startSaved('home')}
-              onAlex={() => setShowCall(true)}
-              onCoffee={() => openSearch('coffee')}
-              onPodcasts={() => setPlaying((v) => !v)}
-              onSettings={() => router.push('/settings')}
-              homeSubtitle={homePlace?.subtitle ?? 'Tap to set'}
-            />
-          ) : (
-            <MediaCard
-              variant="full"
-              focus={focus}
-              playing={playing}
-              track={TRACKS[trackIndex]}
-              onTogglePlay={() => setPlaying((v) => !v)}
-              onPrevious={prevTrack}
-              onNext={nextTrack}
-            />
-          )}
+          <MediaCard
+            variant="full"
+            focus={focus}
+            playing={playing}
+            track={TRACKS[trackIndex]}
+            onTogglePlay={() => setPlaying((v) => !v)}
+            onPrevious={prevTrack}
+            onNext={nextTrack}
+          />
         </View>
 
         {(showAi || showCall) && (

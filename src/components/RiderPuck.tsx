@@ -3,14 +3,15 @@ import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '../theme/tokens';
 
 type Props = {
-  /** Compass bearing in degrees (0 = north, 90 = east). */
+  /** On-screen rotation in degrees: compass bearing minus camera bearing. */
   heading: number;
   /** Current camera zoom; only a mild size compensation is applied. */
   zoom?: number;
 };
 
 /**
- * Screen-space navigation chevron. Major nav apps (Google Maps, Mapbox,
+ * Screen-space navigation chevron for MapLibre (react-native-maps uses the
+ * native bitmap in riderPuckImage.ts). Major nav apps (Google Maps, Mapbox,
  * HERE, TomTom) keep the rider puck constant in dp while zoom adapts to speed,
  * with a separate geographic accuracy halo in meters. Rendering the arrow as a
  * geographic polygon makes it huge at zoom 19 and nearly invisible at zoom 15.

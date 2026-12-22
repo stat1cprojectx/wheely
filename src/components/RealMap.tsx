@@ -6,7 +6,7 @@ import { accuracyHaloRadius, angleFromNorth } from '../services/camera';
 import type { LatLng } from '../services/location';
 import { offsetCoordinate } from '../services/routing';
 import { useTheme } from '../theme/tokens';
-import { RiderPuck } from './RiderPuck';
+import { RIDER_PUCK_IMAGE } from './riderPuckImage';
 
 export type MapMode = 'idle' | 'preview' | 'active' | 'complete';
 
@@ -74,7 +74,7 @@ export function RealMap({
   onUserGesture,
   onRotationGesture,
 }: Props) {
-  const { colors, map } = useTheme();
+  const { colors, map, mode: themeMode } = useTheme();
   const mapRef = useRef<MapView | null>(null);
   // Keyless OpenStreetMap.de raster tiles: Expo Go fallback (MapLibre needs a dev build).
   const tileUrl = 'https://tile.openstreetmap.de/{z}/{x}/{y}.png';
@@ -236,9 +236,16 @@ export function RealMap({
           />
         )}
         {isActive && current && (
-          <Marker coordinate={current} anchor={{ x: 0.5, y: 0.5 }} title="You">
-            <RiderPuck heading={riderHeading} zoom={zoom} />
-          </Marker>
+          <Marker
+            key="rider"
+            coordinate={current}
+            anchor={{ x: 0.5, y: 0.5 }}
+            image={RIDER_PUCK_IMAGE[themeMode]}
+            rotation={riderHeading}
+            flat
+            tappable={false}
+            zIndex={10}
+          />
         )}
       </MapView>
       <View pointerEvents="none" style={{ position: 'absolute', left: 4, bottom: 2, zIndex: 2 }}>

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Text, View } from 'react-native';
 import { AiOverlay } from '../src/components/AiOverlay';
 import { AppShell } from '../src/components/AppShell';
-import { AppsView } from '../src/components/AppsView';
 import { DestinationOverlay } from '../src/components/DestinationOverlay';
 import { Dock } from '../src/components/Dock';
 import { Focusable } from '../src/components/Focusable';
@@ -27,6 +26,7 @@ import {
   isAbortError,
   projectRoute,
   reverseGeocodePoint,
+  routeNotice,
   type PlaceResult,
   type RoutePlan,
 } from '../src/services/routing';
@@ -45,9 +45,6 @@ const ACTIVE_REROUTE_ORDER = ['reroute-follow', 'reroute-ignore', ...ACTIVE_ORDE
 const ACTIVE_UNFOLLOW_REROUTE_ORDER = ['reroute-follow', 'reroute-ignore', ...ACTIVE_UNFOLLOW_ORDER];
 const COMPLETE_ORDER = ['ive-arrived', 'search-again', 'ask-ai', 'more'];
 const PICK_ORDER = ['pick-confirm', 'pick-again', 'pick-cancel', 'pick-recenter', 'pick-north'];
-const APPS_ORDER_PREVIEW = ['start', 'apps-home', 'apps-alex', 'apps-coffee', 'apps-podcasts', 'apps-settings', 'ask-ai', 'more'];
-const APPS_ORDER_ACTIVE = ['exit', 'apps-home', 'apps-alex', 'apps-coffee', 'apps-podcasts', 'apps-settings', 'ask-ai', 'more'];
-const APPS_ORDER_COMPLETE = ['ive-arrived', 'apps-home', 'apps-alex', 'apps-coffee', 'apps-podcasts', 'apps-settings', 'ask-ai', 'more'];
 
 const SIM_TICK_MS = 120;
 const TURN_ADVANCE_METERS = 30;
@@ -87,7 +84,6 @@ export default function NavigationScreen() {
   const destinationSubtitle = useAppStore((s) => s.destinationSubtitle);
   const savedDestinationLat = useAppStore((s) => s.destinationLatitude);
   const savedDestinationLon = useAppStore((s) => s.destinationLongitude);
-  const homePlace = useAppStore((s) => s.homePlace);
   const saveHomePlace = useAppStore((s) => s.saveHomePlace);
   const saveWorkPlace = useAppStore((s) => s.saveWorkPlace);
   const clearDestination = useAppStore((s) => s.clearDestination);
@@ -137,7 +133,6 @@ export default function NavigationScreen() {
   const [simulating, setSimulating] = useState(false);
   const [recenterToken, setRecenterToken] = useState(0);
   const [activeStepIndex, setActiveStepIndex] = useState(0);
-  const [appsOpen, setAppsOpen] = useState(false);
   const [showAi, setShowAi] = useState(false);
   const [playing, setPlaying] = useState(true);
   const [voiceOn, setVoiceOn] = useState(true);
@@ -150,7 +145,6 @@ export default function NavigationScreen() {
   // swipe/hardware back can be intercepted and converted into pause/preview.
   const allowSystemBackRef = useRef(false);
   const phaseRef = useRef(phase);
-  const appsOpenRef = useRef(appsOpen);
   const searchRef = useRef(search);
   const mapPickModeRef = useRef(mapPickMode);
   const previousZoomRef = useRef<number | undefined>(undefined);
@@ -167,7 +161,6 @@ export default function NavigationScreen() {
   const rerouteAbortRef = useRef<AbortController | null>(null);
   const snoozeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   phaseRef.current = phase;
-  appsOpenRef.current = appsOpen;
   searchRef.current = search;
   mapPickModeRef.current = mapPickMode;
 
@@ -489,7 +482,6 @@ export default function NavigationScreen() {
   }, [smoothedSpeed]);
 
   const openSearch = useCallback((kind: SearchKind) => {
-    setAppsOpen(false);
     setShowAi(false);
     setSaveAs(null);
     setInitialQuery('');
@@ -535,7 +527,6 @@ export default function NavigationScreen() {
     tapAbortRef.current?.abort();
     lastTapRef.current = null;
     setSearch(null);
-    setAppsOpen(false);
     setShowAi(false);
     setPendingPin(null);
     setPickError(null);
@@ -709,10 +700,6 @@ export default function NavigationScreen() {
       cancelMapPick();
       return true;
     }
-    if (appsOpenRef.current) {
-      setAppsOpen(false);
-      return true;
-    }
     if (searchRef.current) {
       closeSearch();
       return true;
@@ -756,12 +743,13 @@ export default function NavigationScreen() {
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!navigation.isFocused()) return false;
       if (handleBack()) return true;
       stopNavigation();
       return true;
     });
     return () => sub.remove();
-  }, [handleBack, stopNavigation]);
+  }, [handleBack, navigation, stopNavigation]);
 
   // Simulated or live arrival stays on screen: the finished view shows the
   // destination pin, the road position, and the two follow-up actions. A direct
@@ -825,17 +813,21 @@ export default function NavigationScreen() {
     phase === 'active' && !simulating && !!offRouteSuggested && !rerouteDismissed;
   const order = mapPickMode
     ? pickOrder
-    : appsOpen
-      ? (phase === 'active' ? APPS_ORDER_ACTIVE : complete ? APPS_ORDER_COMPLETE : APPS_ORDER_PREVIEW)
-      : isPreview
-        ? PREVIEW_ORDER
-        : complete
-          ? COMPLETE_ORDER
-          : showRerouteActions
-            ? (follow ? ACTIVE_REROUTE_ORDER : ACTIVE_UNFOLLOW_REROUTE_ORDER)
-            : follow
-              ? ACTIVE_ORDER
-              : ACTIVE_UNFOLLOW_ORDER;
+    : isPreview
+      ? PREVIEW_ORDER
+      : complete
+        ? COMPLETE_ORDER
+        : showRerouteActions
+          ? (follow ? ACTIVE_REROUTE_ORDER : ACTIVE_UNFOLLOW_REROUTE_ORDER)
+          : follow
+            ? ACTIVE_ORDER
+            : ACTIVE_UNFOLLOW_ORDER;
+
+  const openMore = () => {
+    // Close the assistant first: its higher-priority focus scope would steal More's buttons.
+    setShowAi(false);
+    router.push('/more');
+  };
 
   const focus = useFocusScope({
     id: 'navigation',
@@ -843,17 +835,15 @@ export default function NavigationScreen() {
     order,
     initial: mapPickMode
       ? (pendingPin ? 'pick-confirm' : 'pick-cancel')
-      : appsOpen
-        ? (phase === 'active' ? 'exit' : complete ? 'ive-arrived' : 'start')
-        : isPreview
-          ? 'start'
-          : complete
-            ? 'ive-arrived'
-            : showRerouteActions
-              ? 'reroute-follow'
-              : follow
-                ? 'exit'
-                : 'recenter',
+      : isPreview
+        ? 'start'
+        : complete
+          ? 'ive-arrived'
+          : showRerouteActions
+            ? 'reroute-follow'
+            : follow
+              ? 'exit'
+              : 'recenter',
     onEnter: (id) => {
       switch (id) {
         case 'reroute-follow': acceptReroute(); return;
@@ -900,22 +890,7 @@ export default function NavigationScreen() {
           setShowAi((v) => !v);
           return;
         case 'more':
-          setAppsOpen((v) => !v);
-          return;
-        case 'apps-home':
-          router.push('/');
-          return;
-        case 'apps-alex':
-          setShowAi(true);
-          return;
-        case 'apps-coffee':
-          router.push('/');
-          return;
-        case 'apps-podcasts':
-          setPlaying((v) => !v);
-          return;
-        case 'apps-settings':
-          router.push('/settings');
+          openMore();
           return;
       }
     },
@@ -962,19 +937,21 @@ export default function NavigationScreen() {
   );
 
   const controlBottom = follow ? 150 : 180;
-  const recenterBottom = 84;
+  // The info bar is one line taller while a route notice is shown.
+  const recenterBottom = routeNotice(route) ? 104 : 84;
   const mapMode = phase === 'active' ? 'active' : complete ? 'complete' : isPreview ? 'preview' : 'idle';
   const mapTraveled = finished ? (route?.coordinates ?? []) : (projection?.traveled ?? []);
   const mapRemaining = finished ? [] : (projection?.remaining ?? []);
   const previewDuration = finished ? (route?.durationSeconds ?? 0) : activeDuration;
   const previewDistance = finished ? (route?.distanceMeters ?? 0) : activeDistance;
   const routeEnd = route?.coordinates[route.coordinates.length - 1] ?? null;
+  const notice = routeNotice(route);
   const lastMileGap =
     routeEnd && destinationPlace ? distanceMeters(routeEnd, destinationPlace.coordinate) : 0;
 
   return (
     <AppShell
-      footer={search ? null : <Dock focus={focus} onAskAi={() => setShowAi((v) => !v)} onMore={() => setAppsOpen((v) => !v)} moreActive={appsOpen} />}
+      footer={search ? null : <Dock focus={focus} onAskAi={() => setShowAi((v) => !v)} onMore={openMore} />}
     >
       <View style={{ flex: 1, minHeight: 0, flexDirection: 'column', gap: spacing.sm }}>
 
@@ -1189,6 +1166,7 @@ export default function NavigationScreen() {
               activeDistance={activeDistance}
               lastMileGap={lastMileGap}
               finished={finished}
+              notice={notice}
               onChangeOrigin={() => openSearch('origin')}
               onChangeDestination={() => openSearch('destination')}
               onStart={startNavigation}
@@ -1223,6 +1201,7 @@ export default function NavigationScreen() {
                     {formatDistance(destinationGap, units)} from the road
                   </Text>
                 )}
+                {!!notice && <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{notice}</Text>}
               </View>
 
               <View style={{ position: 'absolute', left: spacing.sm, right: spacing.sm, bottom: spacing.sm, zIndex: 10, flexDirection: 'row', gap: spacing.sm }}>
@@ -1477,6 +1456,11 @@ export default function NavigationScreen() {
                         {speed} {units === 'US' ? 'MPH' : 'KM/H'}
                       </Text>
                     </View>
+                    {!!notice && (
+                      <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
+                        {notice}
+                      </Text>
+                    )}
                   </View>
 
                   <Focusable
@@ -1560,24 +1544,12 @@ export default function NavigationScreen() {
 
         {!search && !mapPickMode && (
           <View style={{ flexShrink: 0 }}>
-            {appsOpen ? (
-              <AppsView
-                focus={focus}
-                onHome={() => router.push('/')}
-                onAlex={() => setShowAi(true)}
-                onCoffee={() => router.push('/')}
-                onPodcasts={() => setPlaying((v) => !v)}
-                onSettings={() => router.push('/settings')}
-                homeSubtitle={homePlace?.name ?? 'Set home'}
-              />
-            ) : (
-              <MediaCard
-                focus={focus}
-                variant={phase === 'active' ? 'active' : 'compact'}
-                playing={playing}
-                onTogglePlay={() => setPlaying((v) => !v)}
-              />
-            )}
+            <MediaCard
+              focus={focus}
+              variant={phase === 'active' ? 'active' : 'compact'}
+              playing={playing}
+              onTogglePlay={() => setPlaying((v) => !v)}
+            />
           </View>
         )}
       </View>

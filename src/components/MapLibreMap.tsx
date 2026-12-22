@@ -130,6 +130,7 @@ export function MapLibreMap({
   const { colors, map, mode: themeMode } = useTheme();
   const cameraRef = useRef<CameraRef>(null);
   const [styleLoaded, setStyleLoaded] = useState(false);
+  const [cameraBearing, setCameraBearing] = useState(0);
   const styleUrl =
     themeMode === 'dark'
       ? 'https://tiles.openfreemap.org/styles/dark'
@@ -269,7 +270,9 @@ export function MapLibreMap({
             latitude: event.nativeEvent.lngLat[1],
           })
         }
+        onRegionDidChange={(event) => setCameraBearing(Math.round(event.nativeEvent.bearing))}
         onRegionIsChanging={(event) => {
+          setCameraBearing(Math.round(event.nativeEvent.bearing));
           if (!event.nativeEvent.userInteraction) return;
           onUserGesture?.();
           if (onRotationGesture && Math.abs(angleFromNorth(event.nativeEvent.bearing)) > 3) {
@@ -358,7 +361,7 @@ export function MapLibreMap({
         )}
         {isActive && current && (
           <Marker id="wheely-rider-active" lngLat={[current.longitude, current.latitude]} anchor="center">
-            <RiderPuck heading={riderHeading} zoom={zoom} />
+            <RiderPuck heading={riderHeading - cameraBearing} zoom={zoom} />
           </Marker>
         )}
         {pinCoordinate && arrivedPin && (

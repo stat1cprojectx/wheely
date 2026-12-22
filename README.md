@@ -69,7 +69,7 @@ The highlighted item gets a 3px primary-colour ring, a glow, and a haptic tick o
 
 - `expo-location` provides the current position and live GPS updates (speed included) after foreground permission. Updates use `Accuracy.Highest` with a 1 s / 5 m interval so heading and speed react quickly.
 - Place search uses Google Places (New) when `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set, otherwise [Nominatim](https://nominatim.org/) (`https://nominatim.openstreetmap.org`) with a descriptive `User-Agent`, location bias, and up to eight results.
-- Routes and turn steps come from Google Directions when keyed (step-geometry polylines, traffic-aware ETA), otherwise [OSRM](https://project-osrm.org/) (`https://router.project-osrm.org`) with alternatives and maneuver instructions. Public endpoints are rate-limited.
+- Routes and turn steps come from the Google Routes API when keyed (two-wheeler, traffic-aware; enable "Routes API" for the key), otherwise [OSRM](https://project-osrm.org/) (`https://router.project-osrm.org`) with alternatives and maneuver instructions. Public endpoints are rate-limited.
 - Destination search includes a voice row below the input (Android speech recognition, `en-IN`); in Expo Go it shows a dev-build notice, and native/dev builds can route to a Bluetooth intercom mic via SCO.
 - The default map is MapLibre Native (`@maplibre/maplibre-react-native`) with OpenFreeMap's open-source vector styles: `dark` in the dark theme and `positron` in light. No Google or CARTO key, no watermark, and attribution stays visible. Route halo, destination pin, and the navigation puck follow `design/DESIGN.md`.
 - Home and Work are stored locally with AsyncStorage via Zustand; tapping an unset shortcut opens search and saves the chosen place.
@@ -108,7 +108,7 @@ By default the app draws the keyless OpenFreeMap map described above. The Google
 
 3. Rebuild the dev build (`npx expo run:android`).
 
-`src/components/MapSurface.tsx` picks the native Google map only when the env key exists; otherwise dev builds use `MapLibreMap.tsx` (OpenFreeMap) and Expo Go falls back to `RealMap.tsx` (OSM raster). All surfaces render the same live location, route, and destination from the open-source routing services. `GoogleMapView.tsx` applies dark/light custom map styles so the Google surface matches the Wheely palette. Google Directions is not used; the route still comes from OSRM.
+`src/components/MapSurface.tsx` picks the Google map (also in Expo Go) when the env key exists; otherwise dev builds use `MapLibreMap.tsx` (OpenFreeMap) and Expo Go falls back to `RealMap.tsx` (OSM raster). All surfaces render the same live location, route, and destination from the open-source routing services. `GoogleMapView.tsx` keeps Google's default look and sizes the route by map zoom so road names sit inside it up close. Routes come from the Google Routes API when keyed, otherwise OSRM.
 
 ## Things that are intentionally placeholders
 

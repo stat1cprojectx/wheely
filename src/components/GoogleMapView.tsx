@@ -1,12 +1,12 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import MapView, { Circle, Marker, Polyline, PROVIDER_GOOGLE, type Region } from 'react-native-maps';
-import { accuracyHaloRadius, angleFromNorth } from '../services/camera';
+import { accuracyHaloRadius, angleFromNorth, ROAD_NAME_MIN_ZOOM, routeWidthForZoom } from '../services/camera';
 import type { LatLng } from '../services/location';
 import { offsetCoordinate } from '../services/routing';
 import { useTheme } from '../theme/tokens';
-import { RiderPuck } from './RiderPuck';
+import { RIDER_PUCK_IMAGE } from './riderPuckImage';
 
 export { GOOGLE_MAPS_KEY, hasGoogleKey } from '../config/maps';
 
@@ -22,6 +22,12 @@ const NAV_PITCH = 52;
 const NAV_ZOOM = 18;
 const IDLE_ZOOM = 18;
 const IDLE_DELTA = 0.012;
+
+// An empty array restores Google's default look; keep it an array (not
+// undefined) so the native side actually clears the previous style. Only use
+// documented feature types: one unknown type makes Google reject the whole style.
+const DEFAULT_STYLE: never[] = [];
+const HIDE_ROAD_NAMES = [{ featureType: 'road', elementType: 'labels', stylers: [{ visibility: 'off' }] }];
 
 type Props = {
   mode: 'idle' | 'preview' | 'active' | 'complete';
@@ -77,7 +83,19 @@ export function GoogleMapView({
 }: Props) {
   const { colors, map, mode: themeMode } = useTheme();
   const mapRef = useRef<MapView | null>(null);
-  const style = useMemo(() => (themeMode === 'dark' ? DARK_STYLE : LIGHT_STYLE), [themeMode]);
+  // The map's real zoom (pinch, route fit or follow camera), not the requested one.
+  const [mapZoom, setMapZoom] = useState(NAV_ZOOM);
+  const lastZoomReadRef = useRef(0);
+  const readZoom = () => {
+    lastZoomReadRef.current = Date.now();
+    mapRef.current
+      ?.getCamera()
+      .then((camera) => {
+        // Quarter steps: smooth enough without redrawing on every frame.
+        if (typeof camera.zoom === 'number') setMapZoom(Math.round(camera.zoom * 4) / 4);
+      })
+      .catch(() => undefined);
+  };
 
   useEffect(() => {
     if (mode !== 'idle' || !follow || !current) return;
@@ -121,6 +139,10 @@ export function GoogleMapView({
     ? { latitude: current.latitude, longitude: current.longitude, latitudeDelta: IDLE_DELTA, longitudeDelta: IDLE_DELTA }
     : INITIAL_REGION;
   const isActive = mode === 'active';
+  // Line width follows the map's zoom; road names only show while riding close
+  // enough for them to fit inside the line.
+  const routeWidth = routeWidthForZoom(mapZoom);
+  const hideRoadNames = isActive && mapZoom < ROAD_NAME_MIN_ZOOM;
   const detectManualRotation = () => {
     if (!onRotationGesture) return;
     mapRef.current
@@ -142,7 +164,7 @@ export function GoogleMapView({
       provider={PROVIDER_GOOGLE}
       style={{ flex: 1 }}
       initialRegion={initial}
-      customMapStyle={style as never}
+      customMapStyle={hideRoadNames ? HIDE_ROAD_NAMES : DEFAULT_STYLE}
       showsCompass={false}
       showsTraffic
       toolbarEnabled={false}
@@ -157,21 +179,23 @@ export function GoogleMapView({
       onLongPress={(event) => onLongPress?.(event.nativeEvent.coordinate)}
       onRegionChange={(_, details) => {
         if (details.isGesture) onUserGesture?.();
+        if (Date.now() - lastZoomReadRef.current > 200) readZoom();
       }}
       onRegionChangeComplete={(_, details) => {
+        readZoom();
         if (details.isGesture) detectManualRotation();
       }}
     >
       {traveledRoute.length > 1 && (
         <>
-          <Polyline coordinates={traveledRoute} strokeWidth={8} strokeColor={map.routeTraveledHalo} />
-          <Polyline coordinates={traveledRoute} strokeWidth={4} strokeColor={map.routeTraveled} />
+          <Polyline coordinates={traveledRoute} strokeWidth={routeWidth + 4} strokeColor={map.routeTraveledHalo} lineCap="round" lineJoin="round" />
+          <Polyline coordinates={traveledRoute} strokeWidth={routeWidth} strokeColor={map.routeTraveled} lineCap="round" lineJoin="round" />
         </>
       )}
       {visibleRemaining.length > 1 && (
         <>
-          <Polyline coordinates={visibleRemaining} strokeWidth={10} strokeColor={map.routeHalo} />
-          <Polyline coordinates={visibleRemaining} strokeWidth={6} strokeColor={map.route} />
+          <Polyline coordinates={visibleRemaining} strokeWidth={routeWidth + 6} strokeColor={map.routeBorder} lineCap="round" lineJoin="round" />
+          <Polyline coordinates={visibleRemaining} strokeWidth={routeWidth} strokeColor={map.route} lineCap="round" lineJoin="round" />
         </>
       )}
       {pinCoordinate && arrivedPin && (
@@ -229,35 +253,17 @@ export function GoogleMapView({
         />
       )}
       {isActive && current && (
-        <Marker coordinate={current} anchor={{ x: 0.5, y: 0.5 }} title="You">
-          <RiderPuck heading={riderHeading} zoom={zoom} />
-        </Marker>
+        <Marker
+          key="rider"
+          coordinate={current}
+          anchor={{ x: 0.5, y: 0.5 }}
+          image={RIDER_PUCK_IMAGE[themeMode]}
+          rotation={riderHeading}
+          flat
+          tappable={false}
+          zIndex={10}
+        />
       )}
     </MapView>
   );
 }
-
-// Targeted styling keeps building footprints distinct from land/roads instead
-// of flattening every geometry layer into one color.
-const DARK_STYLE = [
-  { featureType: 'landscape', elementType: 'geometry', stylers: [{ color: '#0F1419' }] },
-  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#161D26' }] },
-  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#2B3542' }] },
-  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#3B4A5E' }] },
-  { featureType: 'building', elementType: 'geometry', stylers: [{ color: '#1E2733' }] },
-  { featureType: 'building', elementType: 'geometry.stroke', stylers: [{ color: '#334155' }] },
-  { featureType: 'all', elementType: 'labels.text.fill', stylers: [{ color: '#94A3B8' }] },
-  { featureType: 'all', elementType: 'labels.text.stroke', stylers: [{ color: '#0F1419' }] },
-  { featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  { featureType: 'transit', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-];
-
-const LIGHT_STYLE = [
-  { featureType: 'landscape', elementType: 'geometry', stylers: [{ color: '#EAF0F6' }] },
-  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#D6E3F7' }] },
-  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#FFFFFF' }] },
-  { featureType: 'building', elementType: 'geometry', stylers: [{ color: '#E2E8F0' }] },
-  { featureType: 'building', elementType: 'geometry.stroke', stylers: [{ color: '#CBD5E1' }] },
-  { featureType: 'all', elementType: 'labels.text.fill', stylers: [{ color: '#475569' }] },
-  { featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-];

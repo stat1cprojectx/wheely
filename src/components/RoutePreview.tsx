@@ -19,6 +19,8 @@ type Props = {
   activeDistance: number;
   lastMileGap: number;
   finished?: boolean;
+  /** Two-wheeler warning or backup-route label. */
+  notice?: string | null;
   onChangeOrigin: () => void;
   onChangeDestination: () => void;
   onStart: () => void;
@@ -37,6 +39,7 @@ export function RoutePreview({
   activeDistance,
   lastMileGap,
   finished = false,
+  notice,
   onChangeOrigin,
   onChangeDestination,
   onStart,
@@ -130,6 +133,7 @@ export function RoutePreview({
             Route ends at nearest road • {formatDistance(lastMileGap, units)} to pin
           </Text>
         )}
+        {!!notice && <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{notice}</Text>}
       </View>
 
       <View style={{ position: 'absolute', left: spacing.sm, right: spacing.sm, bottom: spacing.sm, zIndex: 10 }}>

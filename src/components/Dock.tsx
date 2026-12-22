@@ -8,10 +8,9 @@ type Props = {
   focus: FocusApi;
   onAskAi: () => void;
   onMore: () => void;
-  moreActive?: boolean;
 };
 
-export function Dock({ focus, onAskAi, onMore, moreActive }: Props) {
+export function Dock({ focus, onAskAi, onMore }: Props) {
   const { colors } = useTheme();
 
   return (
@@ -53,15 +52,11 @@ export function Dock({ focus, onAskAi, onMore, moreActive }: Props) {
           minHeight: 56,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: moreActive ? colors.secondary : colors.surfaceContainerHigh,
-          borderColor: moreActive ? colors.secondary : colors.outlineVariant,
+          backgroundColor: colors.surfaceContainerHigh,
+          borderColor: colors.outlineVariant,
         }}
       >
-        <MaterialIcons
-          name={moreActive ? 'music-note' : 'more-horiz'}
-          size={30}
-          color={moreActive ? colors.onSecondary : colors.onSurface}
-        />
+        <MaterialIcons name="more-horiz" size={30} color={colors.onSurface} />
       </Focusable>
     </View>
   );

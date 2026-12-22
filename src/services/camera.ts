@@ -8,6 +8,29 @@
  */
 const MIN_ZOOM = 15;
 const MAX_ZOOM = 19;
+/** At this zoom or closer, the route is widened to hold Google road names. */
+export const ROAD_NAME_MIN_ZOOM = 17.5;
+
+/** [map zoom, route line width in dp]; 17.5 and up is wide enough to hold road names. */
+const ROUTE_WIDTHS = [
+  [13, 5],
+  [16, 10],
+  [ROAD_NAME_MIN_ZOOM, 18],
+  [19, 22],
+] as const;
+
+/** Route line width for the map's actual zoom, interpolated between the stops. */
+export function routeWidthForZoom(zoom: number) {
+  let [fromZoom, fromWidth]: readonly number[] = ROUTE_WIDTHS[0];
+  for (const [toZoom, toWidth] of ROUTE_WIDTHS) {
+    if (zoom <= toZoom) {
+      const t = toZoom === fromZoom ? 1 : Math.max(0, (zoom - fromZoom) / (toZoom - fromZoom));
+      return fromWidth + (toWidth - fromWidth) * t;
+    }
+    [fromZoom, fromWidth] = [toZoom, toWidth];
+  }
+  return fromWidth;
+}
 
 /** Shortest signed angle from north, in [-180, 180). */
 export function angleFromNorth(heading: number) {
@@ -16,10 +39,12 @@ export function angleFromNorth(heading: number) {
 
 export function adaptiveNavCamera(speedMps: number, previousZoom?: number) {
   const kmh = Math.max(0, Number.isFinite(speedMps) ? speedMps * 3.6 : 0);
+  // Leaving the close zoom takes 55 km/h and returning to it takes 45 km/h.
+  const closeLimit = previousZoom == null ? 50 : previousZoom >= ROAD_NAME_MIN_ZOOM ? 55 : 45;
   let rawZoom: number;
   if (kmh <= 20) rawZoom = 19; // congestion / dense streets
   else if (kmh <= 35) rawZoom = 18.5; // slow urban
-  else if (kmh <= 50) rawZoom = 17.5; // urban roads
+  else if (kmh <= closeLimit) rawZoom = ROAD_NAME_MIN_ZOOM; // urban roads
   else if (kmh <= 70) rawZoom = 16.5; // arterials
   else if (kmh <= 90) rawZoom = 16; // fast arterials / motorways
   else if (kmh <= 110) rawZoom = 15.5; // highways

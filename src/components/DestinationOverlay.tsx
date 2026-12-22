@@ -53,8 +53,11 @@ export function DestinationOverlay({
 
   useEffect(() => {
     getCurrentLocation().then(setNear).catch(() => undefined);
-    return () => controllerRef.current?.abort();
-  }, []);
+    return () => {
+      controllerRef.current?.abort();
+      setTextEditing(false);
+    };
+  }, [setTextEditing]);
 
   const searchKey = useCallback(
     (text: string, coord?: LatLng) =>

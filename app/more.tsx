@@ -1,60 +1,108 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { BackHandler, Text, View } from 'react-native';
 import { AiOverlay } from '../src/components/AiOverlay';
 import { AppShell } from '../src/components/AppShell';
 import { BackDock } from '../src/components/BackDock';
 import { DestinationOverlay } from '../src/components/DestinationOverlay';
-import { SettingsRow } from '../src/components/SettingsRow';
-import { useFocusScope } from '../src/input/useFocusScope';
+import { Focusable } from '../src/components/Focusable';
+import { useFocusScope, type FocusApi } from '../src/input/useFocusScope';
 import type { PlaceResult } from '../src/services/routing';
 import { useAppStore } from '../src/store/appStore';
-import { spacing, useTheme } from '../src/theme/tokens';
+import { radius, spacing, type, useTheme } from '../src/theme/tokens';
 
 const ORDER = ['ask-ai', 'phone', 'home', 'office', 'settings', 'donate', 'go-back'];
+
+type RowProps = {
+  id: string;
+  focus: FocusApi;
+  icon: keyof typeof MaterialIcons.glyphMap;
+  iconColor: string;
+  tileColor?: string;
+  title: string;
+  subtitle: string;
+  trailingIcon?: keyof typeof MaterialIcons.glyphMap;
+  trailingColor: string;
+  onPress: () => void;
+};
+
+/** One of the six equal-height cards in design/more_menu. */
+function MenuRow({ id, focus, icon, iconColor, tileColor, title, subtitle, trailingIcon = 'chevron-right', trailingColor, onPress }: RowProps) {
+  const { colors } = useTheme();
+  return (
+    <Focusable
+      id={id}
+      focus={focus}
+      onPress={onPress}
+      accessibilityLabel={`${title}. ${subtitle}`}
+      radius={radius.xl}
+      style={{
+        flex: 1,
+        minHeight: 64,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing.md,
+        padding: spacing.md,
+        paddingRight: spacing.lg,
+        backgroundColor: colors.surfaceContainer,
+        borderColor: colors.outlineVariant,
+      }}
+    >
+      <View
+        style={{
+          alignSelf: 'stretch',
+          aspectRatio: 1,
+          borderRadius: radius.lg,
+          backgroundColor: tileColor ?? colors.surfaceContainerHigh,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <MaterialIcons name={icon} size={52} color={iconColor} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={[type.headlineMd, { color: colors.onSurface }]} numberOfLines={2}>{title}</Text>
+        <Text style={[type.bodyMd, { color: colors.onSurfaceVariant }]} numberOfLines={1}>{subtitle}</Text>
+      </View>
+      <MaterialIcons name={trailingIcon} size={trailingIcon === 'chevron-right' ? 42 : 32} color={trailingColor} />
+    </Focusable>
+  );
+}
 
 export default function MoreScreen() {
   const router = useRouter();
   const { colors } = useTheme();
-  const setDestination = useAppStore((s) => s.setDestination);
   const homePlace = useAppStore((s) => s.homePlace);
   const workPlace = useAppStore((s) => s.workPlace);
   const saveHomePlace = useAppStore((s) => s.saveHomePlace);
   const saveWorkPlace = useAppStore((s) => s.saveWorkPlace);
-  const [overlay, setOverlay] = useState<'ai' | 'call' | 'donate' | 'destination' | null>(null);
-  const [saveAs, setSaveAs] = useState<'home' | 'work' | null>(null);
+  const [overlay, setOverlay] = useState<'ai' | 'call' | 'donate' | null>(null);
+  // Which saved location is being changed. Editing never starts a trip.
+  const [editing, setEditing] = useState<'home' | 'work' | null>(null);
 
-  const startPlace = (place: PlaceResult, rememberAs?: 'home' | 'work' | null) => {
-    setDestination(place.name, place.subtitle, place.coordinate);
-    if (rememberAs === 'home') {
-      saveHomePlace({ id: place.id, label: 'Home', name: place.name, subtitle: place.subtitle, latitude: place.coordinate.latitude, longitude: place.coordinate.longitude });
-    }
-    if (rememberAs === 'work') {
-      saveWorkPlace({ id: place.id, label: 'Work', name: place.name, subtitle: place.subtitle, latitude: place.coordinate.latitude, longitude: place.coordinate.longitude });
-    }
-    setOverlay(null);
-    setSaveAs(null);
-    router.push({
-      pathname: '/navigation',
-      params: { destination: place.name, lat: String(place.coordinate.latitude), lon: String(place.coordinate.longitude) },
-    });
-  };
-
-  const startSaved = (kind: 'home' | 'work') => {
-    const place = kind === 'home' ? homePlace : workPlace;
-    if (!place) {
-      setSaveAs(kind);
-      setOverlay('destination');
-      return;
-    }
-    startPlace({
+  const savePlace = (place: PlaceResult) => {
+    const saved = {
       id: place.id,
       name: place.name,
-      subtitle: place.subtitle ?? kind,
-      coordinate: { latitude: place.latitude, longitude: place.longitude },
-    });
+      subtitle: place.subtitle,
+      latitude: place.coordinate.latitude,
+      longitude: place.coordinate.longitude,
+    };
+    if (editing === 'home') saveHomePlace({ ...saved, label: 'Home' });
+    if (editing === 'work') saveWorkPlace({ ...saved, label: 'Work' });
+    setEditing(null);
   };
+
+  // Hardware/gesture Back closes the search instead of leaving More.
+  useEffect(() => {
+    if (!editing) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setEditing(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [editing]);
 
   const focus = useFocusScope({
     id: 'more',
@@ -65,8 +113,8 @@ export default function MoreScreen() {
       switch (id) {
         case 'ask-ai': setOverlay('ai'); return;
         case 'phone': setOverlay('call'); return;
-        case 'home': startSaved('home'); return;
-        case 'office': startSaved('work'); return;
+        case 'home': setEditing('home'); return;
+        case 'office': setEditing('work'); return;
         case 'settings': router.push('/settings'); return;
         case 'donate': setOverlay('donate'); return;
         case 'go-back': router.back(); return;
@@ -78,79 +126,79 @@ export default function MoreScreen() {
     },
   });
 
-  const chevron = (color: string) => <MaterialIcons name="chevron-right" size={38} color={color} />;
-
   return (
-    <AppShell footer={<BackDock focus={focus} onBack={() => router.back()} />}>
+    <AppShell footer={editing ? null : <BackDock focus={focus} onBack={() => router.back()} />}>
       <View style={{ flex: 1, gap: spacing.md, position: 'relative' }}>
-        <SettingsRow
+        <MenuRow
           id="ask-ai"
           focus={focus}
           icon="auto-awesome"
           iconColor={colors.onPrimary}
-          iconBackground={colors.primary}
+          tileColor={colors.primary}
           title="Ask AI"
           subtitle="Voice assistant & smart search"
-          right={chevron(colors.primary)}
+          trailingColor={colors.primary}
           onPress={() => setOverlay('ai')}
         />
-        <SettingsRow
+        <MenuRow
           id="phone"
           focus={focus}
           icon="call"
           iconColor={colors.success}
           title="Phone & Recent Contacts"
           subtitle="Alex • 12 min ago"
-          right={chevron(colors.onSurfaceVariant)}
+          trailingColor={colors.onSurfaceVariant}
           onPress={() => setOverlay('call')}
         />
-        <SettingsRow
+        <MenuRow
           id="home"
           focus={focus}
           icon="home"
           iconColor={colors.secondary}
           title="Home"
-          subtitle={homePlace?.name ?? 'Tap to set home'}
-          right={<MaterialIcons name="navigation" size={36} color={colors.secondary} />}
-          onPress={() => startSaved('home')}
+          subtitle={homePlace?.name ?? 'Set home location'}
+          trailingIcon="edit-location-alt"
+          trailingColor={colors.secondary}
+          onPress={() => setEditing('home')}
         />
-        <SettingsRow
+        <MenuRow
           id="office"
           focus={focus}
           icon="work"
           iconColor={colors.primary}
           title="Office"
-          subtitle={workPlace?.name ?? 'Tap to set work'}
-          right={<MaterialIcons name="navigation" size={36} color={colors.primary} />}
-          onPress={() => startSaved('work')}
+          subtitle={workPlace?.name ?? 'Set office location'}
+          trailingIcon="edit-location-alt"
+          trailingColor={colors.primary}
+          onPress={() => setEditing('work')}
         />
-        <SettingsRow
+        <MenuRow
           id="settings"
           focus={focus}
           icon="settings"
           iconColor={colors.onSurfaceVariant}
           title="Settings"
           subtitle="Display, audio, connections"
-          right={chevron(colors.onSurfaceVariant)}
+          trailingColor={colors.onSurfaceVariant}
           onPress={() => router.push('/settings')}
         />
-        <SettingsRow
+        <MenuRow
           id="donate"
           focus={focus}
           icon="volunteer-activism"
           iconColor={colors.tertiary}
           title="Donate"
           subtitle="Support Wheely"
-          right={chevron(colors.tertiary)}
+          trailingColor={colors.tertiary}
           onPress={() => setOverlay('donate')}
         />
 
-        {overlay === 'destination' && (
+        {editing && (
           <DestinationOverlay
-            onClose={() => { setOverlay(null); setSaveAs(null); }}
-            onPick={(place) => startPlace(place, saveAs)}
-            saveAs={saveAs}
-            initialQuery=""
+            autoFocus
+            saveAs={editing}
+            onClose={() => setEditing(null)}
+            onPick={savePlace}
           />
         )}
         {overlay === 'ai' && <AiOverlay onClose={() => setOverlay(null)} prompt="Say a destination or ask a question" />}
