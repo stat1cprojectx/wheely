@@ -5,6 +5,7 @@ import { useFocusScope } from '../input/useFocusScope';
 import { useAppStore, type SavedPlace } from '../store/appStore';
 import { isAbortError, searchPlaces, type PlaceResult } from '../services/routing';
 import { getCurrentLocation, type LatLng } from '../services/location';
+import { useVoiceSearch } from '../services/voiceSearch';
 import { radius, spacing, type, useTheme } from '../theme/tokens';
 import { Focusable } from './Focusable';
 
@@ -128,6 +129,7 @@ export function DestinationOverlay({
   const showPickOnMap = showSaved && !!onPickOnMap;
   const order = [
     'dest-search',
+    'dest-voice',
     ...(onPickCurrentLocation ? ['dest-current'] : []),
     ...(showPickOnMap ? ['dest-pick-map'] : []),
     ...(showSaved ? savedItems.map((i) => i.id) : []),
@@ -166,7 +168,12 @@ export function DestinationOverlay({
         else inputRef.current?.focus();
         return;
       }
+      if (id === 'dest-voice') {
+        voice.toggle();
+        return;
+      }
       if (id === 'dest-close') {
+        voice.abort();
         inputRef.current?.blur();
         setTextEditing(false);
         onClose();
@@ -203,6 +210,7 @@ export function DestinationOverlay({
       if (result) onPick(result);
     },
     onBack: () => {
+      voice.abort();
       inputRef.current?.blur();
       setTextEditing(false);
       onClose();
@@ -213,6 +221,24 @@ export function DestinationOverlay({
         inputRef.current?.blur();
         setTextEditing(false);
       }
+    },
+  });
+
+  const voice = useVoiceSearch({
+    onPartial: (transcript) => {
+      setError(null);
+      voice.clearError();
+      setQuery(transcript);
+    },
+    onFinal: (transcript) => {
+      setError(null);
+      voice.clearError();
+      setQuery(transcript);
+      // Keep HID D-pad keys live: Down moves from the voice row into the
+      // predicted results, Enter picks one, and Enter again re-speaks.
+      inputRef.current?.blur();
+      setTextEditing(false);
+      scope.focus('dest-voice');
     },
   });
 
@@ -344,6 +370,7 @@ export function DestinationOverlay({
             id="dest-close"
             focus={scope}
             onPress={() => {
+              voice.abort();
               inputRef.current?.blur();
               setTextEditing(false);
               onClose();
@@ -355,6 +382,58 @@ export function DestinationOverlay({
             <MaterialIcons name="close" size={22} color={colors.onSurfaceVariant} />
           </Focusable>
         </View>
+
+        <Focusable
+          id="dest-voice"
+          focus={scope}
+          onPress={() => {
+            inputRef.current?.blur();
+            setTextEditing(false);
+            voice.toggle();
+          }}
+          accessibilityLabel="Voice search destination"
+          radius={radius.lg}
+          style={{
+            minHeight: 52,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.sm,
+            paddingHorizontal: spacing.md,
+            backgroundColor: voice.listening ? colors.primaryContainer : colors.surfaceContainer,
+            borderColor: voice.listening ? colors.primary : undefined,
+          }}
+        >
+          <MaterialIcons
+            name={voice.listening ? 'mic' : voice.supported ? 'mic-none' : 'info-outline'}
+            size={22}
+            color={voice.supported ? (voice.listening ? colors.onPrimaryContainer : colors.success) : colors.onSurfaceVariant}
+          />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              style={[
+                type.bodyMd,
+                { color: voice.listening ? colors.onPrimaryContainer : voice.supported ? colors.onSurface : colors.onSurfaceVariant },
+              ]}
+              numberOfLines={1}
+            >
+              {!voice.supported
+                ? voice.availability === 'expo-go'
+                  ? 'Voice search requires a dev build'
+                  : voice.availability === 'stale-build'
+                    ? 'Rebuild app to enable voice'
+                    : 'Voice recognition unavailable'
+                : voice.listening
+                  ? voice.bluetoothMic || voice.headsetConnected
+                    ? 'Listening via Bluetooth mic…'
+                    : 'Listening… tap to stop'
+                  : voice.headsetConnected
+                    ? 'Tap to speak via Bluetooth mic'
+                    : 'Tap to speak destination'}
+            </Text>
+          </View>
+          {voice.listening && <ActivityIndicator size="small" color={colors.onPrimaryContainer} />}
+        </Focusable>
+        {!!voice.error && <Text style={[type.bodySm, { color: colors.error }]}>{voice.error}</Text>}
 
         <ScrollView
           keyboardShouldPersistTaps="handled"

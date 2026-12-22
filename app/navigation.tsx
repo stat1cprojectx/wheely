@@ -12,7 +12,7 @@ import { MapSurface } from '../src/components/MapSurface';
 import { MediaCard } from '../src/components/MediaCard';
 import { NavBanner } from '../src/components/NavBanner';
 import { RoutePreview } from '../src/components/RoutePreview';
-import { useFocusScope } from '../src/input/useFocusScope';
+import { useFocusScope, type FocusApi } from '../src/input/useFocusScope';
 import { adaptiveNavCamera } from '../src/services/camera';
 import { getCurrentLocation, watchLocation, type LatLng } from '../src/services/location';
 import {
@@ -154,6 +154,8 @@ export default function NavigationScreen() {
   const searchRef = useRef(search);
   const mapPickModeRef = useRef(mapPickMode);
   const previousZoomRef = useRef<number | undefined>(undefined);
+  const lastProjectionSegmentRef = useRef<number | null>(null);
+  const focusRef = useRef<FocusApi | null>(null);
   const lastLongPressAtRef = useRef(0);
   const tapAbortRef = useRef<AbortController | null>(null);
   const reverseAbortRef = useRef<AbortController | null>(null);
@@ -331,20 +333,6 @@ export default function NavigationScreen() {
     setResumeDistance(null);
   }, [route]);
 
-  // OSRM step coordinates are the source of truth: when GPS/simulation comes
-  // within the advance radius of the upcoming maneuver, move the banner on.
-  useEffect(() => {
-    if (!route || !current) return;
-    const step = route.steps[activeStepIndex];
-    if (!step) return;
-    if (
-      distanceMeters(current, step.location) < TURN_ADVANCE_METERS &&
-      activeStepIndex < route.steps.length - 1
-    ) {
-      setActiveStepIndex((index) => index + 1);
-    }
-  }, [activeStepIndex, current, route]);
-
   const sampler = useMemo(() => (route ? createRouteSampler(route.coordinates) : null), [route]);
 
   useEffect(() => {
@@ -359,9 +347,35 @@ export default function NavigationScreen() {
   }, [applyLocation, phase, sampler, simulating]);
 
   const projection = useMemo(
-    () => (route && current ? projectRoute(current, route.coordinates) : null),
+    () =>
+      route && current
+        ? projectRoute(current, route.coordinates, {
+            heading: current.heading,
+            speed: current.speed,
+            previousSegment: lastProjectionSegmentRef.current,
+          })
+        : null,
     [current, route],
   );
+  useEffect(() => {
+    lastProjectionSegmentRef.current = projection?.segmentIndex ?? null;
+  }, [projection]);
+
+  // Derive the upcoming maneuver from cumulative step distances along the
+  // mapped route rather than a fixed proximity radius to a raw GPS point.
+  useEffect(() => {
+    if (!route || !projection || route.stepDistances.length === 0) return;
+    const passed = projection.distanceFromStart - TURN_ADVANCE_METERS;
+    let index = Math.min(1, route.steps.length - 1);
+    for (let i = 1; i < route.stepDistances.length; i += 1) {
+      if (route.stepDistances[i] <= passed) {
+        index = Math.min(i + 1, route.steps.length - 1);
+      } else {
+        break;
+      }
+    }
+    setActiveStepIndex(index);
+  }, [projection, route]);
 
   // Continuously watch for off-route riding and suggest a fresh ride-quality
   // route from the rider's real position. Ignoring a suggestion silences the
@@ -450,11 +464,17 @@ export default function NavigationScreen() {
       ? projection.bearing
       : null;
   const riderHeading = routeHeading ?? gpsHeading ?? projection?.bearing ?? current?.heading ?? 0;
-  // Live riding uses the real GPS position/course for the blue arrow; Simulate
-  // Ride follows the OSRM geometry instead. Route projection still drives ETA,
-  // progress, and arrival in both cases.
-  const mapRider = !simulating && !finished ? (current ?? riderPoint) : riderPoint;
-  const mapHeading = !simulating && gpsHeading != null ? gpsHeading : riderHeading;
+  // Snap the puck onto the routed road whenever GPS is close to the path. On
+  // stacked flyovers raw GPS can jump to the road above/below; the heading-aware
+  // projection keeps the arrow on the road being ridden.
+  const onRoute =
+    !!projection && projection.distanceToRoute <= ROUTE_HEADING_MAX_DISTANCE && activeDistance > 0;
+  const mapRider = simulating || finished
+    ? riderPoint
+    : onRoute && projection
+      ? { ...projection.point, accuracy: current?.accuracy }
+      : (current ?? riderPoint);
+  const mapHeading = onRoute ? riderHeading : (gpsHeading ?? riderHeading);
 
   // EMA over ~1 s GPS ticks keeps speed-based zoom smooth; transition only on
   // half-zoom steps via adaptiveNavCamera hysteresis.
@@ -905,6 +925,13 @@ export default function NavigationScreen() {
       return true;
     },
   });
+  focusRef.current = focus;
+
+  // Start is the soft-selected default whenever the From/To preview is shown.
+  // Running after commit avoids the outgoing search scope resetting focus.
+  useEffect(() => {
+    if (phase === 'preview' && !search && !mapPickMode) focusRef.current?.focus('start');
+  }, [mapPickMode, phase, search]);
 
   const roundControl = (
     id: string,
@@ -979,6 +1006,7 @@ export default function NavigationScreen() {
             arrivedPin={complete}
             allowRotation={mapPickMode}
             northLocked={mapPickMode && northLocked}
+            snapped={onRoute}
             onMapTap={mapPickMode ? handleMapTap : undefined}
             onLongPress={
               mapPickMode

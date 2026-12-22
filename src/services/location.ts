@@ -1,6 +1,12 @@
 import * as Location from 'expo-location';
 
-export type LatLng = { latitude: number; longitude: number; speed?: number | null; heading?: number | null };
+export type LatLng = {
+  latitude: number;
+  longitude: number;
+  speed?: number | null;
+  heading?: number | null;
+  accuracy?: number | null;
+};
 
 export function isMeaningfulHeading(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -91,5 +97,6 @@ export function toLatLng(position: Location.LocationObject): LatLng {
     longitude: position.coords.longitude,
     speed: position.coords.speed,
     heading: position.coords.heading,
+    accuracy: position.coords.accuracy,
   };
 }

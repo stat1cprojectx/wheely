@@ -11,10 +11,11 @@ import {
 } from '@maplibre/maplibre-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { angleFromNorth } from '../services/camera';
+import { accuracyHaloRadius, angleFromNorth } from '../services/camera';
 import type { LatLng } from '../services/location';
-import { bearingBetween, createRiderArrowRing, offsetCoordinate } from '../services/routing';
+import { offsetCoordinate } from '../services/routing';
 import { useTheme } from '../theme/tokens';
+import { RiderPuck } from './RiderPuck';
 
 export type MapMode = 'idle' | 'preview' | 'active' | 'complete';
 
@@ -35,6 +36,7 @@ type Props = {
   lookAheadMeters?: number;
   allowRotation?: boolean;
   northLocked?: boolean;
+  snapped?: boolean;
   onLongPress?: (coordinate: LatLng) => void;
   onMapTap?: (coordinate: LatLng, poiName?: string) => void;
   onUserGesture?: () => void;
@@ -78,6 +80,17 @@ function poiNameFromFeatures(features: GeoJSON.Feature[] | undefined): string | 
   return undefined;
 }
 
+function accuracyRing(center: LatLng, radiusMeters: number): [number, number][] {
+  const steps = 24;
+  const ring: [number, number][] = [];
+  for (let i = 0; i < steps; i += 1) {
+    const point = offsetCoordinate(center, (i * 360) / steps, radiusMeters);
+    ring.push([point.longitude, point.latitude]);
+  }
+  ring.push(ring[0]);
+  return ring;
+}
+
 function pointsBounds(points: LatLng[]): LngLatBounds | null {
   if (points.length === 0) return null;
   const longitudes = points.map((point) => point.longitude);
@@ -108,6 +121,7 @@ export function MapLibreMap({
   lookAheadMeters = LOOK_AHEAD_METERS,
   allowRotation = false,
   northLocked = false,
+  snapped = false,
   onLongPress,
   onMapTap,
   onUserGesture,
@@ -156,36 +170,23 @@ export function MapLibreMap({
     [remainingRoute],
   );
 
-  const riderArrow = useMemo(
-    () =>
-      current && isActive
-        ? createRiderArrowRing(current, normalizeBearing(heading ?? current.heading ?? 0))
-        : [],
-    [current, heading, isActive],
-  );
-
-  const riderArrowData = useMemo<GeoJSON.FeatureCollection<GeoJSON.Polygon>>(
+  const riderHeading = normalizeBearing(heading ?? current?.heading ?? 0);
+  const haloRadius = isActive ? accuracyHaloRadius(current?.accuracy) : 0;
+  const accuracyData = useMemo<GeoJSON.FeatureCollection<GeoJSON.Polygon>>(
     () => ({
       type: 'FeatureCollection',
       features:
-        riderArrow.length > 0
+        current && haloRadius > 0
           ? [
               {
                 type: 'Feature',
                 properties: {},
-                geometry: {
-                  type: 'Polygon',
-                  coordinates: [
-                    riderArrow.map(
-                      (point) => [point.longitude, point.latitude] as [number, number],
-                    ),
-                  ],
-                },
+                geometry: { type: 'Polygon', coordinates: [accuracyRing(current, haloRadius)] },
               },
             ]
           : [],
     }),
-    [riderArrow],
+    [current, haloRadius],
   );
 
   // Idle: rider centered, rotated to device/route heading once one is available.
@@ -339,21 +340,26 @@ export function MapLibreMap({
             </GeoJSONSource>
           )
         )}
-        {riderArrowData.features.length > 0 && (
-          <GeoJSONSource id="wheely-rider-arrow" data={riderArrowData}>
+        {accuracyData.features.length > 0 && (
+          <GeoJSONSource id="wheely-rider-accuracy" data={accuracyData}>
             <Layer
-              id="wheely-rider-arrow-fill"
+              id="wheely-rider-accuracy-fill"
               type="fill"
-              source="wheely-rider-arrow"
-              paint={{ 'fill-color': map.puckHalo, 'fill-opacity': 1 }}
+              source="wheely-rider-accuracy"
+              paint={{ 'fill-color': map.puckHalo, 'fill-opacity': snapped ? 0.06 : 0.14 }}
             />
             <Layer
-              id="wheely-rider-arrow-outline"
+              id="wheely-rider-accuracy-outline"
               type="line"
-              source="wheely-rider-arrow"
-              paint={{ 'line-color': map.puckRing, 'line-width': 2 }}
+              source="wheely-rider-accuracy"
+              paint={{ 'line-color': map.puckHalo, 'line-opacity': snapped ? 0.12 : 0.25, 'line-width': 1 }}
             />
           </GeoJSONSource>
+        )}
+        {isActive && current && (
+          <Marker id="wheely-rider-active" lngLat={[current.longitude, current.latitude]} anchor="center">
+            <RiderPuck heading={riderHeading} zoom={zoom} />
+          </Marker>
         )}
         {pinCoordinate && arrivedPin && (
           <Marker id="wheely-destination" lngLat={[pinCoordinate.longitude, pinCoordinate.latitude]} anchor="center">

@@ -35,3 +35,9 @@ export function adaptiveNavCamera(speedMps: number, previousZoom?: number) {
 
   return { zoom, lookAheadMeters };
 }
+
+/** Geographic accuracy halo radius in meters, clamped for visor legibility. */
+export function accuracyHaloRadius(accuracy?: number | null) {
+  if (typeof accuracy !== 'number' || !Number.isFinite(accuracy) || accuracy <= 0) return 0;
+  return Math.round(Math.min(50, Math.max(8, accuracy)));
+}

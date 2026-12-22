@@ -1,11 +1,12 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, useMemo, useRef } from 'react';
 import { View } from 'react-native';
-import MapView, { Marker, Polygon, Polyline, PROVIDER_GOOGLE, type Region } from 'react-native-maps';
-import { angleFromNorth } from '../services/camera';
+import MapView, { Circle, Marker, Polyline, PROVIDER_GOOGLE, type Region } from 'react-native-maps';
+import { accuracyHaloRadius, angleFromNorth } from '../services/camera';
 import type { LatLng } from '../services/location';
-import { createRiderArrowRing, offsetCoordinate } from '../services/routing';
+import { offsetCoordinate } from '../services/routing';
 import { useTheme } from '../theme/tokens';
+import { RiderPuck } from './RiderPuck';
 
 export { GOOGLE_MAPS_KEY, hasGoogleKey } from '../config/maps';
 
@@ -39,6 +40,7 @@ type Props = {
   lookAheadMeters?: number;
   allowRotation?: boolean;
   northLocked?: boolean;
+  snapped?: boolean;
   onLongPress?: (coordinate: LatLng) => void;
   onMapTap?: (coordinate: LatLng, poiName?: string) => void;
   onUserGesture?: () => void;
@@ -67,6 +69,7 @@ export function GoogleMapView({
   lookAheadMeters = LOOK_AHEAD_METERS,
   allowRotation = false,
   northLocked = false,
+  snapped = false,
   onLongPress,
   onMapTap,
   onUserGesture,
@@ -130,13 +133,8 @@ export function GoogleMapView({
   const pinCoordinate = pendingPin ?? destination;
   const hasSplitRoute = traveledRoute.length > 1 || remainingRoute.length > 1;
   const visibleRemaining = hasSplitRoute ? remainingRoute : route;
-  const riderArrow = useMemo(
-    () =>
-      current && isActive
-        ? createRiderArrowRing(current, normalizeBearing(heading ?? current.heading ?? 0))
-        : [],
-    [current, heading, isActive],
-  );
+  const riderHeading = normalizeBearing(heading ?? current?.heading ?? 0);
+  const haloRadius = isActive ? accuracyHaloRadius(current?.accuracy) : 0;
 
   return (
     <MapView
@@ -221,13 +219,19 @@ export function GoogleMapView({
           </View>
         </Marker>
       )}
-      {riderArrow.length > 0 && (
-        <Polygon
-          coordinates={riderArrow}
-          fillColor={map.puckHalo}
-          strokeColor={map.puckRing}
-          strokeWidth={2}
+      {isActive && current && haloRadius > 0 && (
+        <Circle
+          center={current}
+          radius={haloRadius}
+          fillColor={`${map.puckHalo}${snapped ? '0C' : '24'}`}
+          strokeColor={`${map.puckHalo}${snapped ? '18' : '40'}`}
+          strokeWidth={1}
         />
+      )}
+      {isActive && current && (
+        <Marker coordinate={current} anchor={{ x: 0.5, y: 0.5 }} title="You">
+          <RiderPuck heading={riderHeading} zoom={zoom} />
+        </Marker>
       )}
     </MapView>
   );

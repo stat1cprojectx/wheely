@@ -1,6 +1,6 @@
-import Constants from 'expo-constants';
 import { View } from 'react-native';
 import { hasGoogleKey } from '../config/maps';
+import { isExpoGo } from '../config/runtime';
 import type { LatLng } from '../services/location';
 import { RealMap } from './RealMap';
 
@@ -21,18 +21,19 @@ type Props = {
   lookAheadMeters?: number;
   allowRotation?: boolean;
   northLocked?: boolean;
+  snapped?: boolean;
   onLongPress?: (coordinate: LatLng) => void;
   onMapTap?: (coordinate: LatLng, poiName?: string) => void;
   onUserGesture?: () => void;
   onRotationGesture?: () => void;
 };
 
-const isExpoGo = Constants.appOwnership === 'expo';
+const expoGo = isExpoGo();
 
 type MapLibreModule = typeof import('./MapLibreMap');
 
 function getMapLibre(): MapLibreModule | null {
-  if (isExpoGo) return null;
+  if (expoGo) return null;
   try {
     // Only available in a dev/release build after `npx expo run:android`.
     return require('./MapLibreMap') as MapLibreModule;
@@ -60,6 +61,7 @@ export function MapSurface({
   lookAheadMeters,
   allowRotation,
   northLocked,
+  snapped,
   onLongPress,
   onMapTap,
   onUserGesture,
@@ -82,6 +84,7 @@ export function MapSurface({
     lookAheadMeters,
     allowRotation,
     northLocked,
+    snapped,
     onLongPress,
     onMapTap,
     onUserGesture,
@@ -90,7 +93,7 @@ export function MapSurface({
 
   return (
     <View style={{ position: 'absolute', inset: 0 }}>
-      {isExpoGo || (!hasGoogleKey && !mapLibre) ? (
+      {expoGo || (!hasGoogleKey && !mapLibre) ? (
         <RealMap {...common} />
       ) : hasGoogleKey ? (
         <GoogleNative {...common} />

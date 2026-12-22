@@ -24,11 +24,22 @@ export type RoutePlan = {
   distanceMeters: number;
   durationSeconds: number;
   steps: RouteStep[];
+  /** Cumulative distance along `coordinates` to each step's maneuver point. */
+  stepDistances: number[];
+};
+
+export type RouteProjectionOptions = {
+  /** GPS course in degrees; disambiguates stacked roads and flyovers. */
+  heading?: number | null;
+  speed?: number | null;
+  /** Previously matched segment index, used for continuity across GPS jitter. */
+  previousSegment?: number | null;
 };
 
 export type RouteProjection = {
   point: LatLng;
   bearing: number;
+  segmentIndex: number;
   distanceFromStart: number;
   remainingMeters: number;
   totalMeters: number;
@@ -57,6 +68,14 @@ const MAX_GOOGLE_DIRECTIONS_PER_SESSION = 20;
 const GOOGLE_DIRECTIONS_CACHE_TTL_MS = 2 * 60 * 1000;
 const MAX_GOOGLE_DIRECTIONS_CACHE_ENTRIES = 30;
 const GOOGLE_DIRECTIONS_TIMEOUT_MS = 8000;
+
+// Google Roads API is used only for snapping free-form map pins onto Google's
+// road graph (India flyovers/service roads often differ from OSM). Keep a small
+// session cap and fall back to OSRM /nearest when unavailable.
+const GOOGLE_ROADS = 'https://roads.googleapis.com/v1/snapToRoads';
+const MAX_GOOGLE_ROADS_PER_SESSION = 10;
+const GOOGLE_ROADS_TIMEOUT_MS = 8000;
+
 const IDENTIFY_MIN_INTERVAL_MS = 650;
 const IDENTIFY_CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_IDENTIFY_CACHE_ENTRIES = 40;
@@ -75,6 +94,10 @@ let googleDirectionsCalls = 0;
 let googleDirectionsDisabled = false;
 const googleDirectionsCache = new Map<string, { expiresAt: number; plan: RoutePlan }>();
 const googleDirectionsInFlight = new Map<string, Promise<RoutePlan>>();
+
+let googleRoadsCalls = 0;
+let googleRoadsDisabled = false;
+const googleRoadsCache = new Map<string, { expiresAt: number; point: LatLng }>();
 
 let lastIdentifyAt = 0;
 const identifyCache = new Map<string, { expiresAt: number; place: { name: string; subtitle: string } | null }>();
@@ -326,8 +349,16 @@ export async function searchPlaces(
   return searchNominatim(trimmed, near, false, signal);
 }
 
-/** Snap a free-form map pin to the nearest point on the OSRM road graph. */
+/** Snap a free-form map pin onto Google's road graph when keyed, else OSRM. */
 export async function snapToNearestRoad(point: LatLng): Promise<LatLng> {
+  if (hasGoogleKey && !googleRoadsDisabled) {
+    try {
+      return await snapWithGoogleRoads(point);
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      // Quota / network / missing Roads API -> fall back to OSRM /nearest.
+    }
+  }
   const params = new URLSearchParams({ number: '1' });
   const response = await fetch(
     `${OSRM}/nearest/v1/driving/${point.longitude},${point.latitude}?${params.toString()}`,
@@ -343,6 +374,48 @@ export async function snapToNearestRoad(point: LatLng): Promise<LatLng> {
     throw new Error('No road near that point. Pick closer to a road.');
   }
   return { latitude: location[1], longitude: location[0] };
+}
+
+async function snapWithGoogleRoads(point: LatLng): Promise<LatLng> {
+  const key = `${point.latitude.toFixed(5)},${point.longitude.toFixed(5)}`;
+  const cached = googleRoadsCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.point;
+  if (cached) googleRoadsCache.delete(key);
+  if (googleRoadsCalls >= MAX_GOOGLE_ROADS_PER_SESSION) {
+    googleRoadsDisabled = true;
+    throw new Error('Roads API session limit reached');
+  }
+
+  const params = new URLSearchParams({
+    path: `${point.latitude},${point.longitude}`,
+    interpolate: 'false',
+    key: GOOGLE_MAPS_KEY,
+  });
+  const timeout = withTimeout(undefined, GOOGLE_ROADS_TIMEOUT_MS);
+  googleRoadsCalls += 1;
+  try {
+    const response = await fetch(`${GOOGLE_ROADS}?${params.toString()}`, { signal: timeout.signal });
+    if (response.status === 402 || response.status === 403 || response.status === 429) {
+      googleRoadsDisabled = true;
+    }
+    if (!response.ok) throw new Error(`Roads snap failed (${response.status})`);
+    const data = (await response.json()) as {
+      snappedPoints?: Array<{ location?: { latitude?: number; longitude?: number } }>;
+    };
+    const location = data.snappedPoints?.[0]?.location;
+    if (typeof location?.latitude !== 'number' || typeof location?.longitude !== 'number') {
+      throw new Error('No snapped road point');
+    }
+    const snapped = { latitude: location.latitude, longitude: location.longitude };
+    if (googleRoadsCache.size >= 40) {
+      const oldest = googleRoadsCache.keys().next().value;
+      if (oldest !== undefined) googleRoadsCache.delete(oldest);
+    }
+    googleRoadsCache.set(key, { expiresAt: Date.now() + 10 * 60 * 1000, point: snapped });
+    return snapped;
+  } finally {
+    timeout.clear();
+  }
 }
 
 /** Best-effort place name for a long-pressed map pin; never blocks route creation. */
@@ -539,6 +612,50 @@ function extractRoadName(html: string | undefined) {
   return match?.[1]?.trim() || undefined;
 }
 
+/** Cumulative meters along the route geometry to each step's maneuver point. */
+function buildStepDistances(coordinates: LatLng[], steps: RouteStep[]): number[] {
+  const cumulative: number[] = [0];
+  for (let i = 0; i < coordinates.length - 1; i += 1) {
+    cumulative.push(cumulative[i] + distanceMeters(coordinates[i], coordinates[i + 1]));
+  }
+  let last = 0;
+  return steps.map((step) => {
+    let best = Infinity;
+    let bestMeters = 0;
+    for (let i = 0; i < coordinates.length - 1; i += 1) {
+      const a = coordinates[i];
+      const b = coordinates[i + 1];
+      const cosLat = Math.cos(((a.latitude + b.latitude) / 2) * Math.PI / 180);
+      const dx = (b.longitude - a.longitude) * cosLat;
+      const dy = b.latitude - a.latitude;
+      const denominator = dx * dx + dy * dy;
+      const ratio =
+        denominator > 0
+          ? Math.min(
+              1,
+              Math.max(
+                0,
+                ((step.location.longitude - a.longitude) * cosLat * dx +
+                  (step.location.latitude - a.latitude) * dy) /
+                  denominator,
+              ),
+            )
+          : 0;
+      const projected = {
+        latitude: a.latitude + (b.latitude - a.latitude) * ratio,
+        longitude: a.longitude + (b.longitude - a.longitude) * ratio,
+      };
+      const distance = distanceMeters(step.location, projected);
+      if (distance < best) {
+        best = distance;
+        bestMeters = cumulative[i] + (cumulative[i + 1] - cumulative[i]) * ratio;
+      }
+    }
+    last = Math.max(last, bestMeters);
+    return last;
+  });
+}
+
 async function fetchGoogleDirections(
   origin: LatLng,
   destination: PlaceResult,
@@ -588,6 +705,7 @@ async function fetchGoogleDirections(
               html_instructions?: string;
               distance?: { value: number };
               start_location?: { lat: number; lng: number };
+              polyline?: { points?: string };
             }>;
           }>;
         }>;
@@ -597,12 +715,32 @@ async function fetchGoogleDirections(
       const plans = data.routes
         .map((route) => {
           const leg = route.legs?.[0];
+          if (!leg) return null;
           const points = route.overview_polyline?.points;
-          if (!leg || !points) return null;
           const durationSeconds = leg.duration_in_traffic?.value ?? leg.duration?.value;
           const distanceMeters = leg.distance?.value;
           if (durationSeconds == null || distanceMeters == null) return null;
-          const coordinates = decodePolyline(points);
+          // Overview polylines are generalized and cut corners at flyovers,
+          // slip roads and dense intersections. Concatenate the per-step
+          // polylines instead so the drawn line follows Google's road geometry.
+          const stepPoints = (leg.steps ?? [])
+            .map((step) => (step.polyline?.points ? decodePolyline(step.polyline.points) : []))
+            .filter((chunk) => chunk.length > 0);
+          let coordinates: LatLng[] = [];
+          for (const chunk of stepPoints) {
+            for (const point of chunk) {
+              const last = coordinates[coordinates.length - 1];
+              if (
+                last &&
+                Math.abs(last.latitude - point.latitude) < 1e-6 &&
+                Math.abs(last.longitude - point.longitude) < 1e-6
+              ) {
+                continue;
+              }
+              coordinates.push(point);
+            }
+          }
+          if (coordinates.length < 2 && points) coordinates = decodePolyline(points);
           if (coordinates.length < 2) return null;
           const steps = (leg.steps ?? []).map((step) => {
             const instruction = stripHtml(step.html_instructions);
@@ -616,12 +754,17 @@ async function fetchGoogleDirections(
               road: extractRoadName(step.html_instructions),
             };
           });
+          const finalSteps =
+            steps.length > 0
+              ? steps
+              : [{ instruction: `Head to ${destination.name}`, distanceMeters, location: origin }];
           return {
             destination,
             coordinates,
             distanceMeters,
             durationSeconds,
-            steps: steps.length > 0 ? steps : [{ instruction: `Head to ${destination.name}`, distanceMeters, location: origin }],
+            steps: finalSteps,
+            stepDistances: buildStepDistances(coordinates, finalSteps),
           } satisfies RoutePlan;
         })
         .filter((plan): plan is RoutePlan => plan !== null);
@@ -689,12 +832,17 @@ async function fetchOsrmRoute(
         road: step.name,
       })),
     );
+    const finalSteps =
+      steps.length > 0
+        ? steps
+        : [{ instruction: `Head to ${destination.name}`, distanceMeters: route.distance, location: origin }];
     return {
       destination,
       coordinates,
       distanceMeters: route.distance,
       durationSeconds: route.duration,
-      steps: steps.length > 0 ? steps : [{ instruction: `Head to ${destination.name}`, distanceMeters: route.distance, location: origin }],
+      steps: finalSteps,
+      stepDistances: buildStepDistances(coordinates, finalSteps),
     } satisfies RoutePlan;
   });
 
@@ -789,13 +937,31 @@ export function offsetCoordinate(origin: LatLng, bearingDeg: number, meters: num
   return { latitude: toDeg(lat2), longitude: toDeg(lon2) };
 }
 
+function headingDeltaDegrees(a: number, b: number) {
+  return Math.abs(((a - b + 540) % 360) - 180);
+}
+
 /**
- * Projects the rider onto the route polyline. One result drives route progress,
- * road-aligned heading, the arrow polygon, and the traveled/remaining split.
+ * Projects the rider onto the route polyline using distance, GPS course, and
+ * segment continuity. On India's stacked flyovers and dense parallel grids,
+ * pure 2D nearest-segment matching can lock onto the wrong level of road; the
+ * heading penalty keeps the rider on the road they are actually traveling.
  */
-export function projectRoute(current: LatLng, coordinates: LatLng[]): RouteProjection | null {
+export function projectRoute(
+  current: LatLng,
+  coordinates: LatLng[],
+  options?: RouteProjectionOptions,
+): RouteProjection | null {
   if (coordinates.length < 2) return null;
 
+  const moving = typeof options?.speed === 'number' && options.speed > 3;
+  const gpsHeading =
+    typeof options?.heading === 'number' && Number.isFinite(options.heading) && options.heading >= 0
+      ? options.heading
+      : null;
+  const previousSegment = options?.previousSegment ?? null;
+
+  let bestScore = Infinity;
   let bestDistance = Infinity;
   let bestSegment = 0;
   let bestRatio = 0;
@@ -825,8 +991,19 @@ export function projectRoute(current: LatLng, coordinates: LatLng[]): RouteProje
       longitude: a.longitude + (b.longitude - a.longitude) * ratio,
     };
     const distance = distanceMeters(current, projected);
+    let score = distance;
 
-    if (distance < bestDistance) {
+    if (moving && gpsHeading != null) {
+      const delta = headingDeltaDegrees(bearingBetween(a, b), gpsHeading);
+      score += delta > 65 ? 25 + (delta - 65) * 1.2 : delta * 0.2;
+    }
+    if (previousSegment != null) {
+      const jump = Math.abs(i - previousSegment);
+      if (jump > 3) score += Math.min(jump, 20) * 0.6;
+    }
+
+    if (score < bestScore) {
+      bestScore = score;
       bestDistance = distance;
       bestSegment = i;
       bestRatio = ratio;
@@ -841,7 +1018,7 @@ export function projectRoute(current: LatLng, coordinates: LatLng[]): RouteProje
     total += segmentLength;
   }
 
-  if (!Number.isFinite(bestDistance)) return null;
+  if (!Number.isFinite(bestScore)) return null;
 
   const a = coordinates[bestSegment];
   const b = coordinates[bestSegment + 1];
@@ -856,6 +1033,7 @@ export function projectRoute(current: LatLng, coordinates: LatLng[]): RouteProje
   return {
     point,
     bearing: bestBearing,
+    segmentIndex: bestSegment,
     distanceFromStart: bestDistanceFromStart,
     remainingMeters,
     totalMeters: total,
@@ -864,28 +1042,6 @@ export function projectRoute(current: LatLng, coordinates: LatLng[]): RouteProje
     traveled,
     remaining,
   };
-}
-
-/** Closed geographic ring for a flat rider arrow (points north at bearing 0). */
-export function createRiderArrowRing(
-  center: LatLng,
-  headingDeg: number,
-  lengthMeters = 18,
-  widthMeters = 12,
-): LatLng[] {
-  const bearing = ((headingDeg % 360) + 360) % 360;
-  const forward = (meters: number) => offsetCoordinate(center, bearing, meters);
-  const side = (origin: LatLng, meters: number, right: boolean) =>
-    offsetCoordinate(origin, bearing + (right ? 90 : -90), meters);
-
-  const tip = forward(lengthMeters / 2);
-  const shoulderRight = side(forward(lengthMeters / 6), widthMeters / 2, true);
-  const tailRight = side(forward(-lengthMeters / 2), widthMeters / 2, true);
-  const notch = forward(-lengthMeters / 4);
-  const tailLeft = side(forward(-lengthMeters / 2), widthMeters / 2, false);
-  const shoulderLeft = side(forward(lengthMeters / 6), widthMeters / 2, false);
-
-  return [tip, shoulderRight, tailRight, notch, tailLeft, shoulderLeft, tip];
 }
 
 function formatInstruction(type: string, modifier: string | undefined, road: string | undefined) {
