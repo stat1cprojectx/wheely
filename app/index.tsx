@@ -11,7 +11,13 @@ import { useFocusScope } from '../src/input/useFocusScope';
 import { useAppStore } from '../src/store/appStore';
 import { spacing, useTheme } from '../src/theme/tokens';
 
-const BASE_ORDER = ['where-to', 'home', 'work', 'call', 'play', 'ask-ai', 'more'];
+const TRACKS = [
+  { title: 'Everything In Its Right Place', artist: 'Radiohead • Kid A' },
+  { title: 'Midnight City', artist: "M83 • Hurry Up, We're Dreaming" },
+  { title: 'Nightcall', artist: 'Kavinsky • OutRun' },
+];
+
+const BASE_ORDER = ['where-to', 'home', 'work', 'call', 'prev', 'play', 'next', 'ask-ai', 'more'];
 const APPS_ORDER = [
   'where-to', 'home', 'work',
   'apps-home', 'apps-alex', 'apps-coffee', 'apps-podcasts', 'apps-settings',
@@ -28,9 +34,12 @@ export default function LandingScreen() {
   const [showCall, setShowCall] = useState(false);
   const [appsOpen, setAppsOpen] = useState(false);
   const [playing, setPlaying] = useState(true);
+  const [trackIndex, setTrackIndex] = useState(0);
+  const prevTrack = () => setTrackIndex((i) => (i - 1 + TRACKS.length) % TRACKS.length);
+  const nextTrack = () => setTrackIndex((i) => (i + 1) % TRACKS.length);
 
   // All destination search, map picking, preview, and riding live on
-  // /navigation; landing stays a simple three-section menu.
+  // /navigation; landing stays a clean stacked menu of shortcuts, media, and dock.
   const openSearch = (initialQuery?: string, saveAs?: 'home' | 'work') => {
     setAppsOpen(false);
     setShowAi(false);
@@ -80,7 +89,9 @@ export default function LandingScreen() {
         case 'home': startSaved('home'); return;
         case 'work': startSaved('work'); return;
         case 'call': setShowCall(true); return;
+        case 'prev': prevTrack(); return;
         case 'play': setPlaying((v) => !v); return;
+        case 'next': nextTrack(); return;
         case 'ask-ai': setShowAi((v) => !v); return;
         case 'more': setAppsOpen((v) => !v); return;
         case 'apps-home': startSaved('home'); return;
@@ -118,11 +129,11 @@ export default function LandingScreen() {
           onHome={() => startSaved('home')}
           onWork={() => startSaved('work')}
           onCall={() => setShowCall(true)}
-          homeLabel={homePlace?.name ?? 'Set Home'}
-          workLabel={workPlace?.name ?? 'Set Work'}
+          homeSubtitle={homePlace ? (homePlace.subtitle ?? homePlace.name) : 'Set Home'}
+          workSubtitle={workPlace ? (workPlace.subtitle ?? workPlace.name) : 'Set Work'}
         />
 
-        <View style={{ flex: 1, minHeight: 0, justifyContent: 'center' }}>
+        <View style={{ flex: 2, minHeight: 0, justifyContent: 'center' }}>
           {appsOpen ? (
             <AppsView
               focus={focus}
@@ -134,7 +145,15 @@ export default function LandingScreen() {
               homeSubtitle={homePlace?.subtitle ?? 'Tap to set'}
             />
           ) : (
-            <MediaCard variant="full" focus={focus} playing={playing} onTogglePlay={() => setPlaying((v) => !v)} />
+            <MediaCard
+              variant="full"
+              focus={focus}
+              playing={playing}
+              track={TRACKS[trackIndex]}
+              onTogglePlay={() => setPlaying((v) => !v)}
+              onPrevious={prevTrack}
+              onNext={nextTrack}
+            />
           )}
         </View>
 

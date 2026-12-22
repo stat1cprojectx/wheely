@@ -123,6 +123,15 @@ export default function NavigationScreen() {
   // Latch the first known start so live GPS updates don't repeatedly refetch routes.
   const [routeOrigin, setRouteOrigin] = useState<LatLng | null>(null);
   const [selectedDestination, setSelectedDestination] = useState<PlaceResult | null>(null);
+  // A search opened from landing with no chosen destination must exit straight
+  // to home on cancel instead of falling through to an empty route preview.
+  const [destinationChosen, setDestinationChosen] = useState(
+    (Number.isFinite(parseCoord(params.lat)) && Number.isFinite(parseCoord(params.lon))) ||
+      (params.openSearch !== 'destination' &&
+        params.openSearch !== 'origin' &&
+        savedDestinationLat != null &&
+        savedDestinationLon != null),
+  );
   const [finished, setFinished] = useState(false);
   const [resumeDistance, setResumeDistance] = useState<number | null>(null);
   const [simulating, setSimulating] = useState(false);
@@ -192,6 +201,27 @@ export default function NavigationScreen() {
     setRerouteDismissed(false);
   }, []);
 
+  const stopNavigation = useCallback(() => {
+    allowSystemBackRef.current = true;
+    clearOffRoute();
+    setSimulating(false);
+    clearDestination();
+    setSelectedDestination(null);
+    setOrigin(null);
+    setFinished(false);
+    useNavigationStore.getState().clear();
+    router.back();
+  }, [clearDestination, clearOffRoute, router]);
+
+  const closeSearch = useCallback(() => {
+    setSearch(null);
+    setSaveAs(null);
+    setInitialQuery('');
+    if (!destinationChosen && phaseRef.current === 'preview') {
+      stopNavigation();
+    }
+  }, [destinationChosen, stopNavigation]);
+
   useEffect(() => () => {
     rerouteAbortRef.current?.abort();
     tapAbortRef.current?.abort();
@@ -259,6 +289,13 @@ export default function NavigationScreen() {
     setSaveAs(params.saveAs === 'home' || params.saveAs === 'work' ? params.saveAs : null);
     setInitialQuery(params.initialQuery ?? '');
     setSelectedDestination(null);
+    setDestinationChosen(
+      (Number.isFinite(parseCoord(params.lat)) && Number.isFinite(parseCoord(params.lon))) ||
+        (params.openSearch !== 'destination' &&
+          params.openSearch !== 'origin' &&
+          useAppStore.getState().destinationLatitude != null &&
+          useAppStore.getState().destinationLongitude != null),
+    );
     setMapRouteTarget(null);
     setOrigin(null);
     setRouteOrigin(null);
@@ -453,6 +490,7 @@ export default function NavigationScreen() {
       setFinished(false);
       setResumeDistance(null);
       setSelectedDestination(place);
+      setDestinationChosen(true);
       setMapRouteTarget(place.routeCoordinate ?? null);
       setDestination(place.name, place.subtitle, place.coordinate);
       if (saveAs === 'home') {
@@ -495,8 +533,12 @@ export default function NavigationScreen() {
     setPickError(null);
     setNorthLocked(false);
     setFollow(false);
-    setSearch('destination');
-  }, [setFollow]);
+    if (destinationChosen) {
+      setSearch('destination');
+    } else {
+      stopNavigation();
+    }
+  }, [destinationChosen, setFollow, stopNavigation]);
 
   // Commit the preview immediately; OSRM /route snaps the endpoint to the
   // nearest drivable road on its own, so no blocking /nearest call is needed.
@@ -652,7 +694,7 @@ export default function NavigationScreen() {
       return true;
     }
     if (searchRef.current) {
-      setSearch(null);
+      closeSearch();
       return true;
     }
     // Arrived -> completed From/To preview. Active -> paused preview.
@@ -667,19 +709,7 @@ export default function NavigationScreen() {
     }
     // Preview: allow the route to leave.
     return false;
-  }, [cancelMapPick, pauseNavigation, setFollow]);
-
-  const stopNavigation = useCallback(() => {
-    allowSystemBackRef.current = true;
-    clearOffRoute();
-    setSimulating(false);
-    clearDestination();
-    setSelectedDestination(null);
-    setOrigin(null);
-    setFinished(false);
-    useNavigationStore.getState().clear();
-    router.back();
-  }, [clearDestination, clearOffRoute, router]);
+  }, [cancelMapPick, closeSearch, pauseNavigation, setFollow]);
 
   // Phone swipe-back / Android hardware back bypass the focus-scope handler.
   // Intercept removal and treat it like a normal Back action.
@@ -1119,7 +1149,7 @@ export default function NavigationScreen() {
                 </Focusable>
               </View>
             </View>
-          ) : isPreview ? (
+          ) : isPreview && (destinationPlace || route) ? (
             <RoutePreview
               focus={focus}
               originName={origin?.name ?? 'Current location'}
@@ -1491,11 +1521,7 @@ export default function NavigationScreen() {
               mode={search}
               saveAs={saveAs}
               initialQuery={initialQuery}
-              onClose={() => {
-                setSearch(null);
-                setSaveAs(null);
-                setInitialQuery('');
-              }}
+              onClose={closeSearch}
               onPick={search === 'origin' ? handlePickOrigin : handlePickDestination}
               onPickCurrentLocation={search === 'origin' ? handlePickCurrentLocation : undefined}
               onPickOnMap={search === 'destination' ? openMapPick : undefined}

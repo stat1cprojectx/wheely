@@ -10,69 +10,124 @@ type Props = {
   onHome: () => void;
   onWork: () => void;
   onCall: () => void;
-  homeLabel?: string;
-  workLabel?: string;
+  homeSubtitle?: string;
+  workSubtitle?: string;
 };
 
-export function QuickActions({ focus, onWhereTo, onHome, onWork, onCall, homeLabel = 'Home', workLabel = 'Work' }: Props) {
+type Shortcut = {
+  id: string;
+  label: string;
+  subtitle: string;
+  mono?: boolean;
+  icon: keyof typeof MaterialIcons.glyphMap;
+  iconColor: string;
+  tileColor: string;
+  onPress: () => void;
+};
+
+/** Four full-width stacked cards: direct children of the landing's 6-row stack. */
+export function QuickActions({
+  focus,
+  onWhereTo,
+  onHome,
+  onWork,
+  onCall,
+  homeSubtitle = 'Set Home',
+  workSubtitle = 'Set Work',
+}: Props) {
   const { colors } = useTheme();
 
-  const action = (
-    id: string,
-    label: string,
-    icon: keyof typeof MaterialIcons.glyphMap,
-    iconColor: string,
-    background: string,
-    border: string,
-    textColor: string,
-    onPress: () => void,
-  ) => (
-    <Focusable
-      id={id}
-      focus={focus}
-      onPress={onPress}
-      accessibilityLabel={label}
-      style={{
-        flex: 1,
-        minHeight: 64,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: spacing.lg,
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.md,
-        backgroundColor: background,
-        borderColor: border,
-        borderRadius: radius.lg,
-      }}
-    >
-      <MaterialIcons name={icon} size={26} color={iconColor} />
-      <Text style={[type.titleLg, { color: textColor }]}>{label}</Text>
-    </Focusable>
-  );
+  const shortcuts: Shortcut[] = [
+    {
+      id: 'where-to',
+      label: 'Where to?',
+      subtitle: 'Search destination',
+      icon: 'search',
+      iconColor: colors.onSuccess,
+      tileColor: colors.success,
+      onPress: onWhereTo,
+    },
+    {
+      id: 'home',
+      label: 'Home',
+      subtitle: homeSubtitle,
+      mono: true,
+      icon: 'home',
+      iconColor: colors.secondary,
+      tileColor: colors.surfaceContainerHigh,
+      onPress: onHome,
+    },
+    {
+      id: 'work',
+      label: 'Office',
+      subtitle: workSubtitle,
+      mono: true,
+      icon: 'work',
+      iconColor: colors.primary,
+      tileColor: colors.surfaceContainerHigh,
+      onPress: onWork,
+    },
+    {
+      id: 'call',
+      label: 'Recent Contacts',
+      subtitle: 'Alex • 12 min ago',
+      icon: 'call',
+      iconColor: colors.success,
+      tileColor: colors.surfaceContainerHigh,
+      onPress: onCall,
+    },
+  ];
 
   return (
-    <View
-      style={{
-        flex: 1,
-        minHeight: 168,
-        borderRadius: radius.lg,
-        backgroundColor: colors.surfaceContainerLow,
-        borderWidth: 1,
-        borderColor: colors.outlineVariant,
-        padding: spacing.sm,
-        flexDirection: 'column',
-        gap: spacing.sm,
-      }}
-    >
-      <View style={{ flex: 1, flexDirection: 'row', gap: spacing.sm }}>
-        {action('where-to', 'Where to?', 'search', colors.onSuccess, colors.success, colors.success, colors.onSuccess, onWhereTo)}
-        {action('home', homeLabel, 'home', colors.secondary, colors.surfaceContainerHigh, colors.outlineVariant, colors.onSurface, onHome)}
-      </View>
-      <View style={{ flex: 1, flexDirection: 'row', gap: spacing.sm }}>
-        {action('work', workLabel, 'work', colors.primary, colors.surfaceContainerHigh, colors.outlineVariant, colors.onSurface, onWork)}
-        {action('call', 'Call Alex', 'call', colors.success, colors.surfaceContainerHigh, colors.outlineVariant, colors.onSurface, onCall)}
-      </View>
-    </View>
+    <>
+      {shortcuts.map((item) => (
+        <Focusable
+          key={item.id}
+          id={item.id}
+          focus={focus}
+          onPress={item.onPress}
+          accessibilityLabel={item.label}
+          style={{
+            flex: 1,
+            minHeight: 52,
+            borderRadius: radius.xl,
+            backgroundColor: colors.surfaceContainer,
+            borderColor: colors.outlineVariant,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: spacing.md,
+            padding: spacing.sm,
+            paddingRight: spacing.lg,
+          }}
+        >
+          <View
+            style={{
+              alignSelf: 'stretch',
+              aspectRatio: 1,
+              borderRadius: radius.lg,
+              backgroundColor: item.tileColor,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <MaterialIcons name={item.icon} size={52} color={item.iconColor} />
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[type.headlineMd, { color: colors.onSurface }]} numberOfLines={1}>
+              {item.label}
+            </Text>
+            <Text
+              style={[
+                item.mono ? type.monoMd : type.bodyMd,
+                { color: colors.onSurfaceVariant },
+              ]}
+              numberOfLines={1}
+            >
+              {item.subtitle}
+            </Text>
+          </View>
+        </Focusable>
+      ))}
+    </>
   );
 }
