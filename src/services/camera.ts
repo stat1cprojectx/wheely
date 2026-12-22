@@ -9,6 +9,11 @@
 const MIN_ZOOM = 15;
 const MAX_ZOOM = 19;
 
+/** Shortest signed angle from north, in [-180, 180). */
+export function angleFromNorth(heading: number) {
+  return ((heading % 360) + 540) % 360 - 180;
+}
+
 export function adaptiveNavCamera(speedMps: number, previousZoom?: number) {
   const kmh = Math.max(0, Number.isFinite(speedMps) ? speedMps * 3.6 : 0);
   let rawZoom: number;

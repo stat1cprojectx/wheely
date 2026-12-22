@@ -11,6 +11,7 @@ import {
 } from '@maplibre/maplibre-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { angleFromNorth } from '../services/camera';
 import type { LatLng } from '../services/location';
 import { bearingBetween, createRiderArrowRing, offsetCoordinate } from '../services/routing';
 import { useTheme } from '../theme/tokens';
@@ -32,8 +33,11 @@ type Props = {
   recenterToken?: number;
   zoom?: number;
   lookAheadMeters?: number;
+  allowRotation?: boolean;
+  northLocked?: boolean;
   onLongPress?: (coordinate: LatLng) => void;
   onUserGesture?: () => void;
+  onRotationGesture?: () => void;
 };
 
 const DEFAULT_CENTER: LngLat = [-122.39, 37.792];
@@ -91,8 +95,11 @@ export function MapLibreMap({
   recenterToken = 0,
   zoom = NAV_ZOOM,
   lookAheadMeters = LOOK_AHEAD_METERS,
+  allowRotation = false,
+  northLocked = false,
   onLongPress,
   onUserGesture,
+  onRotationGesture,
 }: Props) {
   const { colors, map, mode: themeMode } = useTheme();
   const cameraRef = useRef<CameraRef>(null);
@@ -170,10 +177,11 @@ export function MapLibreMap({
   );
 
   // Idle: rider centered, rotated to device/route heading once one is available.
+  // North lock pins bearing to 0 while still following the rider.
   useEffect(() => {
     if (!styleLoaded || mode !== 'idle' || !follow || !current) return;
     const hasSignal = (current.speed ?? 0) > 1 || (heading ?? 0) !== 0;
-    const bearing = hasSignal ? normalizeBearing(heading ?? current.heading ?? 0) : 0;
+    const bearing = northLocked ? 0 : hasSignal ? normalizeBearing(heading ?? current.heading ?? 0) : 0;
     cameraRef.current?.easeTo({
       center: [current.longitude, current.latitude],
       zoom: IDLE_ZOOM,
@@ -181,7 +189,7 @@ export function MapLibreMap({
       pitch: 0,
       duration: 500,
     });
-  }, [current, follow, heading, mode, recenterToken, styleLoaded]);
+  }, [current, follow, heading, mode, northLocked, recenterToken, styleLoaded]);
 
   // Preview: frame the whole OSRM route before START.
   useEffect(() => {
@@ -230,7 +238,7 @@ export function MapLibreMap({
         compass={false}
         attributionPosition={{ bottom: 4, left: 4 }}
         tintColor={colors.onSurfaceVariant}
-        touchRotate={isActive}
+        touchRotate={isActive || allowRotation}
         touchPitch={isActive}
         onWillStartLoadingMap={() => setStyleLoaded(false)}
         onDidFinishLoadingMap={() => setStyleLoaded(true)}
@@ -241,7 +249,11 @@ export function MapLibreMap({
           })
         }
         onRegionIsChanging={(event) => {
-          if (event.nativeEvent.userInteraction) onUserGesture?.();
+          if (!event.nativeEvent.userInteraction) return;
+          onUserGesture?.();
+          if (onRotationGesture && Math.abs(angleFromNorth(event.nativeEvent.bearing)) > 3) {
+            onRotationGesture();
+          }
         }}
       >
         <Camera

@@ -2,6 +2,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, useMemo, useRef } from 'react';
 import { View } from 'react-native';
 import MapView, { Marker, Polygon, Polyline, PROVIDER_GOOGLE, type Region } from 'react-native-maps';
+import { angleFromNorth } from '../services/camera';
 import type { LatLng } from '../services/location';
 import { createRiderArrowRing, offsetCoordinate } from '../services/routing';
 import { useTheme } from '../theme/tokens';
@@ -36,8 +37,11 @@ type Props = {
   recenterToken?: number;
   zoom?: number;
   lookAheadMeters?: number;
+  allowRotation?: boolean;
+  northLocked?: boolean;
   onLongPress?: (coordinate: LatLng) => void;
   onUserGesture?: () => void;
+  onRotationGesture?: () => void;
 };
 
 function normalizeBearing(value: number) {
@@ -60,8 +64,11 @@ export function GoogleMapView({
   recenterToken = 0,
   zoom = NAV_ZOOM,
   lookAheadMeters = LOOK_AHEAD_METERS,
+  allowRotation = false,
+  northLocked = false,
   onLongPress,
   onUserGesture,
+  onRotationGesture,
 }: Props) {
   const { colors, map, mode: themeMode } = useTheme();
   const mapRef = useRef<MapView | null>(null);
@@ -70,12 +77,12 @@ export function GoogleMapView({
   useEffect(() => {
     if (mode !== 'idle' || !follow || !current) return;
     const hasSignal = (current.speed ?? 0) > 1 || (heading ?? 0) !== 0;
-    const bearing = hasSignal ? normalizeBearing(heading ?? current.heading ?? 0) : 0;
+    const bearing = northLocked ? 0 : hasSignal ? normalizeBearing(heading ?? current.heading ?? 0) : 0;
     mapRef.current?.animateCamera(
       { center: current, heading: bearing, pitch: 0, zoom: IDLE_ZOOM },
       { duration: 500 },
     );
-  }, [current, follow, heading, mode, recenterToken]);
+  }, [current, follow, heading, mode, northLocked, recenterToken]);
 
   useEffect(() => {
     if (mode !== 'preview' || route.length < 2) return;
@@ -109,6 +116,15 @@ export function GoogleMapView({
     ? { latitude: current.latitude, longitude: current.longitude, latitudeDelta: IDLE_DELTA, longitudeDelta: IDLE_DELTA }
     : INITIAL_REGION;
   const isActive = mode === 'active';
+  const detectManualRotation = () => {
+    if (!onRotationGesture) return;
+    mapRef.current
+      ?.getCamera()
+      .then((camera) => {
+        if (Math.abs(angleFromNorth(camera.heading)) > 3) onRotationGesture();
+      })
+      .catch(() => undefined);
+  };
   const pinCoordinate = pendingPin ?? destination;
   const hasSplitRoute = traveledRoute.length > 1 || remainingRoute.length > 1;
   const visibleRemaining = hasSplitRoute ? remainingRoute : route;
@@ -132,13 +148,16 @@ export function GoogleMapView({
       toolbarEnabled={false}
       showsUserLocation={false}
       showsMyLocationButton={false}
-      rotateEnabled={isActive}
+      rotateEnabled={isActive || allowRotation}
       pitchEnabled={isActive}
       scrollDuringRotateOrZoomEnabled
       onPanDrag={() => onUserGesture?.()}
       onLongPress={(event) => onLongPress?.(event.nativeEvent.coordinate)}
       onRegionChange={(_, details) => {
         if (details.isGesture) onUserGesture?.();
+      }}
+      onRegionChangeComplete={(_, details) => {
+        if (details.isGesture) detectManualRotation();
       }}
     >
       {traveledRoute.length > 1 && (

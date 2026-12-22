@@ -19,8 +19,11 @@ type Props = {
   recenterToken?: number;
   zoom?: number;
   lookAheadMeters?: number;
+  allowRotation?: boolean;
+  northLocked?: boolean;
   onLongPress?: (coordinate: LatLng) => void;
   onUserGesture?: () => void;
+  onRotationGesture?: () => void;
 };
 
 const isExpoGo = Constants.appOwnership === 'expo';
@@ -54,8 +57,11 @@ export function MapSurface({
   recenterToken,
   zoom,
   lookAheadMeters,
+  allowRotation,
+  northLocked,
   onLongPress,
   onUserGesture,
+  onRotationGesture,
 }: Props) {
   const common = {
     mode,
@@ -72,8 +78,11 @@ export function MapSurface({
     recenterToken,
     zoom,
     lookAheadMeters,
+    allowRotation,
+    northLocked,
     onLongPress,
     onUserGesture,
+    onRotationGesture,
   };
 
   return (

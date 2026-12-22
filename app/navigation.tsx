@@ -39,7 +39,7 @@ const PREVIEW_ORDER = ['change-origin', 'change-destination', 'start', 'play', '
 const ACTIVE_ORDER = ['exit', 'voice', 'simulate', 'prev', 'play', 'next', 'ask-ai', 'more'];
 const ACTIVE_UNFOLLOW_ORDER = ['recenter', 'exit', 'voice', 'simulate', 'prev', 'play', 'next', 'ask-ai', 'more'];
 const COMPLETE_ORDER = ['ive-arrived', 'search-again', 'ask-ai', 'more'];
-const PICK_ORDER = ['pick-confirm', 'pick-again', 'pick-cancel', 'pick-recenter'];
+const PICK_ORDER = ['pick-confirm', 'pick-again', 'pick-cancel', 'pick-recenter', 'pick-north'];
 const APPS_ORDER_PREVIEW = ['start', 'apps-home', 'apps-alex', 'apps-coffee', 'apps-podcasts', 'apps-settings', 'ask-ai', 'more'];
 const APPS_ORDER_ACTIVE = ['exit', 'apps-home', 'apps-alex', 'apps-coffee', 'apps-podcasts', 'apps-settings', 'ask-ai', 'more'];
 const APPS_ORDER_COMPLETE = ['ive-arrived', 'apps-home', 'apps-alex', 'apps-coffee', 'apps-podcasts', 'apps-settings', 'ask-ai', 'more'];
@@ -88,6 +88,7 @@ export default function NavigationScreen() {
   const [phase, setPhase] = useState<Phase>('preview');
   const [search, setSearch] = useState<SearchKind | null>(null);
   const [mapPickMode, setMapPickMode] = useState(false);
+  const [northLocked, setNorthLocked] = useState(false);
   const [pendingPin, setPendingPin] = useState<LatLng | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
   const [snapping, setSnapping] = useState(false);
@@ -317,6 +318,7 @@ export default function NavigationScreen() {
     setShowAi(false);
     setPendingPin(null);
     setPickError(null);
+    setNorthLocked(false);
     setFollow(true);
     setRecenterToken((token) => token + 1);
     setMapPickMode(true);
@@ -326,6 +328,7 @@ export default function NavigationScreen() {
     setMapPickMode(false);
     setPendingPin(null);
     setPickError(null);
+    setNorthLocked(false);
     setFollow(false);
     setSearch('destination');
   }, [setFollow]);
@@ -509,6 +512,7 @@ export default function NavigationScreen() {
   }, [applyLocation, origin, sampler, setError, setFollow, simulating]);
 
   const recenterPick = useCallback(() => {
+    setNorthLocked(false);
     setRecenterToken((token) => token + 1);
     setFollow(true);
     getCurrentLocation()
@@ -516,7 +520,13 @@ export default function NavigationScreen() {
       .catch((e) => setError(e instanceof Error ? e.message : 'Location unavailable'));
   }, [applyLocation, setError, setFollow]);
 
-  const pickOrder = pendingPin ? PICK_ORDER : ['pick-cancel', 'pick-recenter'];
+  const lockNorthPick = useCallback(() => {
+    setNorthLocked(true);
+    setFollow(true);
+    setRecenterToken((token) => token + 1);
+  }, [setFollow]);
+
+  const pickOrder = pendingPin ? PICK_ORDER : ['pick-cancel', 'pick-recenter', 'pick-north'];
   const order = mapPickMode
     ? pickOrder
     : appsOpen
@@ -550,6 +560,7 @@ export default function NavigationScreen() {
         case 'pick-again': setPendingPin(null); setPickError(null); return;
         case 'pick-cancel': cancelMapPick(); return;
         case 'pick-recenter': recenterPick(); return;
+        case 'pick-north': lockNorthPick(); return;
         case 'start':
           startNavigation();
           return;
@@ -684,6 +695,8 @@ export default function NavigationScreen() {
             zoom={navCamera.zoom}
             lookAheadMeters={navCamera.lookAheadMeters}
             arrivedPin={complete}
+            allowRotation={mapPickMode}
+            northLocked={mapPickMode && northLocked}
             onLongPress={
               mapPickMode
                 ? (coord) => {
@@ -696,6 +709,14 @@ export default function NavigationScreen() {
             onUserGesture={() => {
               if (phase === 'active' || mapPickMode) setFollow(false);
             }}
+            onRotationGesture={
+              mapPickMode && northLocked
+                ? () => {
+                    setNorthLocked(false);
+                    setFollow(false);
+                  }
+                : undefined
+            }
           />
 
           {mapPickMode ? (
@@ -795,6 +816,31 @@ export default function NavigationScreen() {
                     <Text style={[type.labelSm, { color: colors.onSurface }]}>CANCEL</Text>
                   </Focusable>
                 </View>
+              </View>
+
+              <View style={{ position: 'absolute', right: spacing.sm, bottom: 166, zIndex: 21 }}>
+                <Focusable
+                  id="pick-north"
+                  focus={focus}
+                  onPress={lockNorthPick}
+                  accessibilityLabel="Lock map to north"
+                  radius={radius.full}
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: radius.full,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: northLocked ? colors.primary : colors.surfaceContainerLow,
+                    borderColor: northLocked ? colors.primary : colors.outlineVariant,
+                  }}
+                >
+                  <MaterialIcons
+                    name="explore"
+                    size={22}
+                    color={northLocked ? colors.onPrimary : colors.primary}
+                  />
+                </Focusable>
               </View>
 
               <View style={{ position: 'absolute', right: spacing.sm, bottom: 112, zIndex: 21 }}>

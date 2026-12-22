@@ -2,6 +2,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, Polygon, Polyline, UrlTile, type Region } from 'react-native-maps';
+import { angleFromNorth } from '../services/camera';
 import type { LatLng } from '../services/location';
 import { createRiderArrowRing, offsetCoordinate } from '../services/routing';
 import { useTheme } from '../theme/tokens';
@@ -23,8 +24,11 @@ type Props = {
   recenterToken?: number;
   zoom?: number;
   lookAheadMeters?: number;
+  allowRotation?: boolean;
+  northLocked?: boolean;
   onLongPress?: (coordinate: LatLng) => void;
   onUserGesture?: () => void;
+  onRotationGesture?: () => void;
 };
 
 const DEFAULT_REGION: Region = {
@@ -59,8 +63,11 @@ export function RealMap({
   recenterToken = 0,
   zoom = NAV_ZOOM,
   lookAheadMeters = LOOK_AHEAD_METERS,
+  allowRotation = false,
+  northLocked = false,
   onLongPress,
   onUserGesture,
+  onRotationGesture,
 }: Props) {
   const { colors, map } = useTheme();
   const mapRef = useRef<MapView | null>(null);
@@ -68,13 +75,14 @@ export function RealMap({
   const tileUrl = 'https://tile.openstreetmap.de/{z}/{x}/{y}.png';
 
   // Idle: zoom in to the rider's street so their exact position and nearby
-  // building footprints are easy to identify.
+  // building footprints are easy to identify. North lock pins bearing to 0
+  // while still following the rider; manual gestures stop following altogether.
   useEffect(() => {
     if (mode !== 'idle' || !follow || !current) return;
     const hasSignal = (current.speed ?? 0) > 1 || (heading ?? 0) !== 0;
-    const bearing = hasSignal ? normalizeBearing(heading ?? current.heading ?? 0) : 0;
+    const bearing = northLocked ? 0 : hasSignal ? normalizeBearing(heading ?? current.heading ?? 0) : 0;
     mapRef.current?.animateCamera({ center: current, heading: bearing, pitch: 0, zoom: IDLE_ZOOM }, { duration: 500 });
-  }, [current, follow, heading, mode, recenterToken]);
+  }, [current, follow, heading, mode, northLocked, recenterToken]);
 
   // Preview: frame the whole route before START.
   useEffect(() => {
@@ -114,6 +122,15 @@ export function RealMap({
     ? { latitude: current.latitude, longitude: current.longitude, latitudeDelta: IDLE_DELTA, longitudeDelta: IDLE_DELTA }
     : DEFAULT_REGION;
   const isActive = mode === 'active';
+  const detectManualRotation = () => {
+    if (!onRotationGesture) return;
+    mapRef.current
+      ?.getCamera()
+      .then((camera) => {
+        if (Math.abs(angleFromNorth(camera.heading)) > 3) onRotationGesture();
+      })
+      .catch(() => undefined);
+  };
   const pinCoordinate = pendingPin ?? destination;
   const hasSplitRoute = traveledRoute.length > 1 || remainingRoute.length > 1;
   const visibleRemaining = hasSplitRoute ? remainingRoute : route;
@@ -138,13 +155,16 @@ export function RealMap({
         toolbarEnabled={false}
         showsUserLocation={false}
         showsMyLocationButton={false}
-        rotateEnabled={isActive}
+        rotateEnabled={isActive || allowRotation}
         pitchEnabled={isActive}
         scrollDuringRotateOrZoomEnabled
         onPanDrag={() => onUserGesture?.()}
         onLongPress={(event) => onLongPress?.(event.nativeEvent.coordinate)}
         onRegionChange={(_, details) => {
           if (details.isGesture) onUserGesture?.();
+        }}
+        onRegionChangeComplete={(_, details) => {
+          if (details.isGesture) detectManualRotation();
         }}
       >
         <UrlTile urlTemplate={tileUrl} maximumZ={19} tileSize={256} />

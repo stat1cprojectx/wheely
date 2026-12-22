@@ -19,7 +19,7 @@ import { useAppStore } from '../src/store/appStore';
 import { useNavigationStore } from '../src/store/navigationStore';
 import { radius, spacing, type, useTheme } from '../src/theme/tokens';
 
-const PICK_ORDER = ['pick-confirm', 'pick-again', 'pick-cancel', 'recenter'];
+const PICK_ORDER = ['pick-confirm', 'pick-again', 'pick-cancel', 'recenter', 'pick-north'];
 const BASE_ORDER = ['recenter', 'where-to', 'home', 'work', 'call', 'play', 'ask-ai', 'more'];
 const APPS_ORDER = [
   'recenter', 'where-to', 'home', 'work',
@@ -52,6 +52,7 @@ export default function LandingScreen() {
   const [heading, setHeading] = useState(0);
   const [recenterToken, setRecenterToken] = useState(0);
   const [pickFollow, setPickFollow] = useState(true);
+  const [northLocked, setNorthLocked] = useState(false);
   const lastCoordRef = useRef<{ latitude: number; longitude: number } | null>(null);
 
   useEffect(() => {
@@ -107,6 +108,7 @@ export default function LandingScreen() {
   };
 
   const recenterMap = () => {
+    setNorthLocked(false);
     setPickFollow(true);
     setRecenterToken((token) => token + 1);
     getCurrentLocation()
@@ -114,11 +116,18 @@ export default function LandingScreen() {
       .catch((error) => setLocationError(error instanceof Error ? error.message : 'Location unavailable'));
   };
 
+  const lockNorth = () => {
+    setNorthLocked(true);
+    setPickFollow(true);
+    setRecenterToken((token) => token + 1);
+  };
+
   const openMapPick = () => {
     setShowDestination(false);
     setSaveAs(null);
     setPendingPin(null);
     setPickError(null);
+    setNorthLocked(false);
     setPickFollow(true);
     setRecenterToken((token) => token + 1);
     setMapPickMode(true);
@@ -128,6 +137,7 @@ export default function LandingScreen() {
     setMapPickMode(false);
     setPendingPin(null);
     setPickError(null);
+    setNorthLocked(false);
     setShowDestination(true);
   };
 
@@ -165,7 +175,7 @@ export default function LandingScreen() {
     goToPlace({ id: place.id, name: place.name, subtitle: place.subtitle ?? kind, coordinate: { latitude: place.latitude, longitude: place.longitude } });
   };
 
-  const pickOrder = pendingPin ? PICK_ORDER : ['pick-cancel', 'recenter'];
+  const pickOrder = pendingPin ? PICK_ORDER : ['pick-cancel', 'recenter', 'pick-north'];
 
   const focus = useFocusScope({
     id: 'landing',
@@ -178,6 +188,7 @@ export default function LandingScreen() {
         case 'pick-again': setPendingPin(null); setPickError(null); return;
         case 'pick-cancel': cancelMapPick(); return;
         case 'recenter': recenterMap(); return;
+        case 'pick-north': lockNorth(); return;
         case 'where-to': setSaveAs(null); setDestinationQuery(''); setShowDestination(true); return;
         case 'home': startSaved('home'); return;
         case 'work': startSaved('work'); return;
@@ -246,8 +257,44 @@ export default function LandingScreen() {
                     }
                   : undefined
               }
+              allowRotation={mapPickMode}
+              northLocked={mapPickMode && northLocked}
               onUserGesture={mapPickMode ? () => setPickFollow(false) : undefined}
+              onRotationGesture={
+                mapPickMode && northLocked
+                  ? () => {
+                      setNorthLocked(false);
+                      setPickFollow(false);
+                    }
+                  : undefined
+              }
             />
+            {mapPickMode && (
+              <View style={{ position: 'absolute', right: spacing.sm, bottom: 166, zIndex: 25 }}>
+                <Focusable
+                  id="pick-north"
+                  focus={focus}
+                  onPress={lockNorth}
+                  accessibilityLabel="Lock map to north"
+                  radius={radius.full}
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: radius.full,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: northLocked ? colors.primary : colors.surfaceContainerLow,
+                    borderColor: northLocked ? colors.primary : colors.outlineVariant,
+                  }}
+                >
+                  <MaterialIcons
+                    name="explore"
+                    size={22}
+                    color={northLocked ? colors.onPrimary : colors.primary}
+                  />
+                </Focusable>
+              </View>
+            )}
             <View
               style={{
                 position: 'absolute',
