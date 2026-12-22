@@ -65,17 +65,18 @@ If your remote sends something different (e.g. `KeyW` / `KeyS`), add the key to 
 
 The highlighted item gets a 3px primary-colour ring, a glow, and a haptic tick on each button press. Touching an item focuses it before pressing it, so touch and HID share one selection model.
 
-## Navigation data (no Google key needed)
+## Navigation data (keyless by default)
 
 - `expo-location` provides the current position and live GPS updates (speed included) after foreground permission. Updates use `Accuracy.Highest` with a 1 s / 5 m interval so heading and speed react quickly.
-- Place search uses [Nominatim](https://nominatim.org/) (`https://nominatim.openstreetmap.org`) with a descriptive `User-Agent`, a location bias, and up to eight results.
-- Routes and turn steps come from [OSRM](https://project-osrm.org/) (`https://router.project-osrm.org`), including distance, duration, geometry, and maneuver instructions.
+- Place search uses Google Places (New) when `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set, otherwise [Nominatim](https://nominatim.org/) (`https://nominatim.openstreetmap.org`) with a descriptive `User-Agent`, location bias, and up to eight results.
+- Routes and turn steps come from Google Directions when keyed (step-geometry polylines, traffic-aware ETA), otherwise [OSRM](https://project-osrm.org/) (`https://router.project-osrm.org`) with alternatives and maneuver instructions. Public endpoints are rate-limited.
+- Destination search includes a voice row below the input (Android speech recognition, `en-IN`); in Expo Go it shows a dev-build notice, and native/dev builds can route to a Bluetooth intercom mic via SCO.
 - The default map is MapLibre Native (`@maplibre/maplibre-react-native`) with OpenFreeMap's open-source vector styles: `dark` in the dark theme and `positron` in light. No Google or CARTO key, no watermark, and attribution stays visible. Route halo, destination pin, and the navigation puck follow `design/DESIGN.md`.
 - Home and Work are stored locally with AsyncStorage via Zustand; tapping an unset shortcut opens search and saves the chosen place.
-- Selecting a destination shows a **route preview**: the whole OSRM polyline is framed, with total ETA/distance and a large START button.
-- START switches to **active navigation**: the native camera smoothly animates to the GPS position, rotates to the rider's bearing/course, tilts to ~52°, zooms to 18, and biases its center ~55 m ahead so the puck sits lower-center with the road ahead visible. A fixed arrow marks the heading.
-- Heading has three sources in priority order: GPS course while moving, then the device compass when stationary or without a course, then the OSRM route tangent (with a north-up fallback) if neither is usable. The landing map also rotates to the device/route heading once a signal exists, staying north-up otherwise.
-- The next turn banner advances when the live (or simulated) position comes within 30 m of each OSRM step coordinate, with a live distance-to-turn countdown. Remaining distance/ETA and speed update continuously.
+- Selecting a destination shows a **route preview**: the whole route polyline is framed, with total ETA/distance and a large START button.
+- START switches to **active navigation**: the native camera smoothly animates to the GPS position, rotates to the rider's bearing/course, tilts to ~52°, zooms to 18, and biases its center ~55 m ahead so the puck sits lower-center with the road ahead visible. A fixed screen-space arrow marks the heading.
+- Heading has three sources in priority order: GPS course while moving, then the device compass when stationary or without a course, then the route tangent (with a north-up fallback) if neither is usable.
+- The next turn banner advances from cumulative route-step distances, with a live distance-to-turn countdown. Remaining distance/ETA and speed update continuously.
 - Any user pan or pinch (`onRegionChange` with `isGesture`, or `onPanDrag`) pauses auto-follow and reveals a large RECENTER button.
 
 ### Map engine check

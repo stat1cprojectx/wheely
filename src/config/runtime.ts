@@ -1,14 +1,15 @@
-import Constants from 'expo-constants';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Platform } from 'react-native';
 
 /**
- * Expo Go detection that doesn't depend solely on deprecated `appOwnership`
- * (Expo SDK 58 can report null even inside Expo Go).
+ * Expo Go detection. Don't use `expoGoConfig` truthiness alone: embedded/dev
+ * manifests can expose it and would wrongly force the Expo Go fallback.
  */
 export function isExpoGo(): boolean {
   if (Platform.OS === 'web') return false;
-  return Constants.appOwnership === 'expo' || !!Constants.expoGoConfig;
+  if (Constants.appOwnership === 'expo' || Constants.appOwnership === 'guest') return true;
+  return Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 }
 
 /** Checks native module availability without throwing when it isn't linked. */

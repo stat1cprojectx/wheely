@@ -493,7 +493,7 @@ export async function identifyMapPlace(
     lastIdentifyAt = Date.now();
     if (signal?.aborted) throw abortError();
     const reverse = await reverseGeocodePoint(point, signal);
-    const place = reverse?.named ? { name: reverse.name, subtitle: reverse.subtitle } : null;
+    const place = reverse?.name ? { name: reverse.name, subtitle: reverse.subtitle } : null;
     if (identifyCache.size >= MAX_IDENTIFY_CACHE_ENTRIES) {
       const oldest = identifyCache.keys().next().value;
       if (oldest !== undefined) identifyCache.delete(oldest);
@@ -718,8 +718,8 @@ async function fetchGoogleDirections(
           if (!leg) return null;
           const points = route.overview_polyline?.points;
           const durationSeconds = leg.duration_in_traffic?.value ?? leg.duration?.value;
-          const distanceMeters = leg.distance?.value;
-          if (durationSeconds == null || distanceMeters == null) return null;
+          const legDistanceMeters = leg.distance?.value;
+          if (durationSeconds == null || legDistanceMeters == null) return null;
           // Overview polylines are generalized and cut corners at flyovers,
           // slip roads and dense intersections. Concatenate the per-step
           // polylines instead so the drawn line follows Google's road geometry.
@@ -740,8 +740,17 @@ async function fetchGoogleDirections(
               coordinates.push(point);
             }
           }
-          if (coordinates.length < 2 && points) coordinates = decodePolyline(points);
-          if (coordinates.length < 2) return null;
+          const pathMeters = (pts: LatLng[]) => {
+            let total = 0;
+            for (let i = 0; i < pts.length - 1; i += 1) total += distanceMeters(pts[i], pts[i + 1]);
+            return total;
+          };
+          // If step geometry is missing/degenerate, fall back to overview polyline.
+          if (coordinates.length < 2 || pathMeters(coordinates) < Math.max(25, legDistanceMeters * 0.2)) {
+            const overview = points ? decodePolyline(points) : [];
+            if (overview.length >= 2) coordinates = overview;
+          }
+          if (coordinates.length < 2 || pathMeters(coordinates) < 5) return null;
           const steps = (leg.steps ?? []).map((step) => {
             const instruction = stripHtml(step.html_instructions);
             return {
@@ -757,11 +766,11 @@ async function fetchGoogleDirections(
           const finalSteps =
             steps.length > 0
               ? steps
-              : [{ instruction: `Head to ${destination.name}`, distanceMeters, location: origin }];
+              : [{ instruction: `Head to ${destination.name}`, distanceMeters: legDistanceMeters, location: origin }];
           return {
             destination,
             coordinates,
-            distanceMeters,
+            distanceMeters: legDistanceMeters,
             durationSeconds,
             steps: finalSteps,
             stepDistances: buildStepDistances(coordinates, finalSteps),
