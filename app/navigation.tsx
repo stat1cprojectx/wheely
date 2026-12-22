@@ -84,6 +84,7 @@ export default function NavigationScreen() {
   const [finished, setFinished] = useState(false);
   const [resumeDistance, setResumeDistance] = useState<number | null>(null);
   const [simulating, setSimulating] = useState(false);
+  const [recenterToken, setRecenterToken] = useState(0);
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [appsOpen, setAppsOpen] = useState(false);
   const [showAi, setShowAi] = useState(false);
@@ -121,7 +122,10 @@ export default function NavigationScreen() {
   const applyLocation = useCallback(
     (coord: LatLng) => {
       const previous = lastCoordRef.current;
-      const heading = coord.heading ?? (previous ? bearingBetween(previous, coord) : 0);
+      // Android often reports heading 0 until speed builds; prefer movement
+      // bearing in that case so the live blue arrow tracks the real direction.
+      const gpsHeading = coord.heading != null && coord.heading > 0 ? coord.heading : null;
+      const heading = gpsHeading ?? (previous ? bearingBetween(previous, coord) : coord.heading ?? 0);
       const next = { ...coord, heading };
       lastCoordRef.current = next;
       setCurrent(next);
@@ -229,6 +233,11 @@ export default function NavigationScreen() {
       ? projection.bearing
       : null;
   const riderHeading = routeHeading ?? gpsHeading ?? projection?.bearing ?? current?.heading ?? 0;
+  // Live riding uses the real GPS position/course for the blue arrow; Simulate
+  // Ride follows the OSRM geometry instead. Route projection still drives ETA,
+  // progress, and arrival in both cases.
+  const mapRider = !simulating && !finished ? (current ?? riderPoint) : riderPoint;
+  const mapHeading = !simulating && gpsHeading != null ? gpsHeading : riderHeading;
 
   const openSearch = useCallback((kind: SearchKind) => {
     setAppsOpen(false);
@@ -395,6 +404,7 @@ export default function NavigationScreen() {
   }, [applyLocation, phase, projection, setFollow]);
 
   const recenter = useCallback(() => {
+    setRecenterToken((token) => token + 1);
     if (simulating && sampler) {
       applyLocation(sampler.sample(simDistanceRef.current));
     } else if (origin) {
@@ -528,7 +538,6 @@ export default function NavigationScreen() {
   const mapMode = phase === 'active' ? 'active' : complete ? 'complete' : isPreview ? 'preview' : 'idle';
   const mapTraveled = finished ? (route?.coordinates ?? []) : (projection?.traveled ?? []);
   const mapRemaining = finished ? [] : (projection?.remaining ?? []);
-  const originPin = origin?.coordinate ?? route?.coordinates[0] ?? current ?? null;
   const previewDuration = finished ? (route?.durationSeconds ?? 0) : activeDuration;
   const previewDistance = finished ? (route?.distanceMeters ?? 0) : activeDistance;
 
@@ -551,15 +560,15 @@ export default function NavigationScreen() {
         >
           <MapSurface
             mode={mapMode}
-            current={riderPoint}
+            current={mapRider}
             destination={destinationPlace?.coordinate ?? null}
-            origin={originPin}
             route={route?.coordinates ?? []}
             traveledRoute={mapTraveled}
             remainingRoute={mapRemaining}
             follow={follow && phase === 'active'}
-            heading={riderHeading}
+            heading={mapHeading}
             cameraDuration={simulating ? 220 : 900}
+            recenterToken={recenterToken}
             arrivedPin={complete}
             onUserGesture={() => {
               if (phase === 'active') setFollow(false);

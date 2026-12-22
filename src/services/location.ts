@@ -18,7 +18,7 @@ export async function getCurrentLocation() {
     throw new Error('Location permission is required for navigation.');
   }
   const position = await Location.getCurrentPositionAsync({
-    accuracy: Location.Accuracy.Balanced,
+    accuracy: Location.Accuracy.Highest,
   });
   return toLatLng(position);
 }

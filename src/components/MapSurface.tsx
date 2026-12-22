@@ -8,7 +8,6 @@ type Props = {
   mode: 'idle' | 'preview' | 'active' | 'complete';
   current?: LatLng | null;
   destination?: LatLng | null;
-  origin?: LatLng | null;
   arrivedPin?: boolean;
   route?: LatLng[];
   traveledRoute?: LatLng[];
@@ -16,6 +15,7 @@ type Props = {
   follow?: boolean;
   heading?: number | null;
   cameraDuration?: number;
+  recenterToken?: number;
   onUserGesture?: () => void;
 };
 
@@ -39,7 +39,6 @@ export function MapSurface({
   mode,
   current = null,
   destination = null,
-  origin = null,
   arrivedPin = false,
   route = [],
   traveledRoute = [],
@@ -47,70 +46,34 @@ export function MapSurface({
   follow = false,
   heading = 0,
   cameraDuration,
+  recenterToken,
   onUserGesture,
 }: Props) {
+  const common = {
+    mode,
+    current,
+    destination,
+    arrivedPin,
+    route,
+    traveledRoute,
+    remainingRoute,
+    follow,
+    heading,
+    cameraDuration,
+    recenterToken,
+    onUserGesture,
+  };
+
   return (
     <View style={{ position: 'absolute', inset: 0 }}>
       {isExpoGo || (!hasGoogleKey && !mapLibre) ? (
-        <RealMap
-          mode={mode}
-          current={current}
-          destination={destination}
-          origin={origin}
-          arrivedPin={arrivedPin}
-          route={route}
-          traveledRoute={traveledRoute}
-          remainingRoute={remainingRoute}
-          follow={follow}
-          heading={heading}
-          cameraDuration={cameraDuration}
-          onUserGesture={onUserGesture}
-        />
+        <RealMap {...common} />
       ) : hasGoogleKey ? (
-        <GoogleNative
-          mode={mode}
-          current={current}
-          destination={destination}
-          origin={origin}
-          arrivedPin={arrivedPin}
-          route={route}
-          traveledRoute={traveledRoute}
-          remainingRoute={remainingRoute}
-          follow={follow}
-          heading={heading}
-          cameraDuration={cameraDuration}
-          onUserGesture={onUserGesture}
-        />
+        <GoogleNative {...common} />
       ) : mapLibre ? (
-        <mapLibre.MapLibreMap
-          mode={mode}
-          current={current}
-          destination={destination}
-          origin={origin}
-          arrivedPin={arrivedPin}
-          route={route}
-          traveledRoute={traveledRoute}
-          remainingRoute={remainingRoute}
-          follow={follow}
-          heading={heading}
-          cameraDuration={cameraDuration}
-          onUserGesture={onUserGesture}
-        />
+        <mapLibre.MapLibreMap {...common} />
       ) : (
-        <RealMap
-          mode={mode}
-          current={current}
-          destination={destination}
-          origin={origin}
-          arrivedPin={arrivedPin}
-          route={route}
-          traveledRoute={traveledRoute}
-          remainingRoute={remainingRoute}
-          follow={follow}
-          heading={heading}
-          cameraDuration={cameraDuration}
-          onUserGesture={onUserGesture}
-        />
+        <RealMap {...common} />
       )}
     </View>
   );
@@ -121,4 +84,3 @@ function GoogleNative(props: Props) {
   const { GoogleMapView } = require('./GoogleMapView') as typeof import('./GoogleMapView');
   return <GoogleMapView {...props} />;
 }
-

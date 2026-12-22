@@ -1,3 +1,4 @@
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, useMemo, useRef } from 'react';
 import { View } from 'react-native';
 import MapView, { Marker, Polygon, Polyline, PROVIDER_GOOGLE, type Region } from 'react-native-maps';
@@ -17,12 +18,13 @@ const INITIAL_REGION: Region = {
 const LOOK_AHEAD_METERS = 55;
 const NAV_PITCH = 52;
 const NAV_ZOOM = 18;
+const IDLE_ZOOM = 18;
+const IDLE_DELTA = 0.012;
 
 type Props = {
   mode: 'idle' | 'preview' | 'active' | 'complete';
   current?: LatLng | null;
   destination?: LatLng | null;
-  origin?: LatLng | null;
   arrivedPin?: boolean;
   route?: LatLng[];
   traveledRoute?: LatLng[];
@@ -30,6 +32,7 @@ type Props = {
   follow?: boolean;
   heading?: number | null;
   cameraDuration?: number;
+  recenterToken?: number;
   onUserGesture?: () => void;
 };
 
@@ -42,7 +45,6 @@ export function GoogleMapView({
   mode,
   current = null,
   destination = null,
-  origin = null,
   arrivedPin = false,
   route = [],
   traveledRoute = [],
@@ -50,6 +52,7 @@ export function GoogleMapView({
   follow = false,
   heading = 0,
   cameraDuration = 900,
+  recenterToken = 0,
   onUserGesture,
 }: Props) {
   const { colors, map, mode: themeMode } = useTheme();
@@ -58,16 +61,13 @@ export function GoogleMapView({
 
   useEffect(() => {
     if (mode !== 'idle' || !follow || !current) return;
-    mapRef.current?.animateToRegion(
-      {
-        latitude: current.latitude,
-        longitude: current.longitude,
-        latitudeDelta: 0.04,
-        longitudeDelta: 0.03,
-      },
-      500,
+    const hasSignal = (current.speed ?? 0) > 1 || (heading ?? 0) !== 0;
+    const bearing = hasSignal ? normalizeBearing(heading ?? current.heading ?? 0) : 0;
+    mapRef.current?.animateCamera(
+      { center: current, heading: bearing, pitch: 0, zoom: IDLE_ZOOM },
+      { duration: 500 },
     );
-  }, [current, follow, mode]);
+  }, [current, follow, heading, mode, recenterToken]);
 
   useEffect(() => {
     if (mode !== 'preview' || route.length < 2) return;
@@ -79,13 +79,13 @@ export function GoogleMapView({
 
   useEffect(() => {
     if (mode !== 'complete') return;
-    const points = [origin, current, destination].filter((p): p is LatLng => !!p);
+    const points = [current, destination].filter((p): p is LatLng => !!p);
     if (points.length === 0) return;
     mapRef.current?.fitToCoordinates(points, {
       edgePadding: { top: 140, right: 48, bottom: 170, left: 48 },
       animated: true,
     });
-  }, [current, destination, mode, origin]);
+  }, [current, destination, mode]);
 
   useEffect(() => {
     if (mode !== 'active' || !follow || !current) return;
@@ -95,10 +95,10 @@ export function GoogleMapView({
       { center, heading: bearing, pitch: NAV_PITCH, zoom: NAV_ZOOM },
       { duration: cameraDuration },
     );
-  }, [cameraDuration, current, follow, heading, mode]);
+  }, [cameraDuration, current, follow, heading, mode, recenterToken]);
 
   const initial = current
-    ? { latitude: current.latitude, longitude: current.longitude, latitudeDelta: 0.04, longitudeDelta: 0.03 }
+    ? { latitude: current.latitude, longitude: current.longitude, latitudeDelta: IDLE_DELTA, longitudeDelta: IDLE_DELTA }
     : INITIAL_REGION;
   const isActive = mode === 'active';
   const hasSplitRoute = traveledRoute.length > 1 || remainingRoute.length > 1;
@@ -143,7 +143,6 @@ export function GoogleMapView({
           <Polyline coordinates={visibleRemaining} strokeWidth={6} strokeColor={map.route} />
         </>
       )}
-      {origin && <Marker coordinate={origin} pinColor={colors.success} title="Start" />}
       {destination && arrivedPin && (
         <Marker coordinate={destination} anchor={{ x: 0.5, y: 0.5 }} title="Destination">
           <View
@@ -162,8 +161,33 @@ export function GoogleMapView({
           </View>
         </Marker>
       )}
-      {destination && !arrivedPin && <Marker coordinate={destination} pinColor={colors.primary} title="Destination" />}
-      {current && !isActive && <Marker coordinate={current} title="You" />}
+      {destination && !arrivedPin && (
+        <Marker coordinate={destination} anchor={{ x: 0.5, y: 1 }} title="Destination">
+          <MaterialIcons
+            name="place"
+            size={36}
+            color={colors.error}
+            style={{ textShadowColor: 'rgba(0,0,0,0.45)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2 }}
+          />
+        </Marker>
+      )}
+      {current && !isActive && (
+        <Marker coordinate={current} anchor={{ x: 0.5, y: 0.5 }} title="You">
+          <View style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
+            <View style={{ position: 'absolute', width: 36, height: 36, borderRadius: 18, backgroundColor: map.puckHalo, opacity: 0.25 }} />
+            <View
+              style={{
+                width: 18,
+                height: 18,
+                borderRadius: 9,
+                backgroundColor: map.puckHalo,
+                borderWidth: 3,
+                borderColor: '#FFFFFF',
+              }}
+            />
+          </View>
+        </Marker>
+      )}
       {riderArrow.length > 0 && (
         <Polygon
           coordinates={riderArrow}
@@ -176,23 +200,27 @@ export function GoogleMapView({
   );
 }
 
+// Targeted styling keeps building footprints distinct from land/roads instead
+// of flattening every geometry layer into one color.
 const DARK_STYLE = [
-  { featureType: 'all', elementType: 'geometry', stylers: [{ color: '#0F1419' }] },
-  { featureType: 'all', elementType: 'labels.text.fill', stylers: [{ color: '#94A3B8' }] },
-  { featureType: 'all', elementType: 'labels.text.stroke', stylers: [{ color: '#0F1419' }] },
-  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#161D26' }] },
   { featureType: 'landscape', elementType: 'geometry', stylers: [{ color: '#0F1419' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#161D26' }] },
   { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#2B3542' }] },
   { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#3B4A5E' }] },
+  { featureType: 'building', elementType: 'geometry', stylers: [{ color: '#1E2733' }] },
+  { featureType: 'building', elementType: 'geometry.stroke', stylers: [{ color: '#334155' }] },
+  { featureType: 'all', elementType: 'labels.text.fill', stylers: [{ color: '#94A3B8' }] },
+  { featureType: 'all', elementType: 'labels.text.stroke', stylers: [{ color: '#0F1419' }] },
   { featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] },
   { featureType: 'transit', elementType: 'labels', stylers: [{ visibility: 'off' }] },
 ];
 
 const LIGHT_STYLE = [
-  { featureType: 'all', elementType: 'geometry', stylers: [{ color: '#F4F6F9' }] },
-  { featureType: 'all', elementType: 'labels.text.fill', stylers: [{ color: '#475569' }] },
-  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#D6E3F7' }] },
   { featureType: 'landscape', elementType: 'geometry', stylers: [{ color: '#EAF0F6' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#D6E3F7' }] },
   { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#FFFFFF' }] },
+  { featureType: 'building', elementType: 'geometry', stylers: [{ color: '#E2E8F0' }] },
+  { featureType: 'building', elementType: 'geometry.stroke', stylers: [{ color: '#CBD5E1' }] },
+  { featureType: 'all', elementType: 'labels.text.fill', stylers: [{ color: '#475569' }] },
   { featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] },
 ];

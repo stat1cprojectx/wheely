@@ -21,9 +21,9 @@ Short handoff for Wheely.
 - Default surface `src/components/MapLibreMap.tsx`: MapLibre Native + OpenFreeMap vector styles (`dark` / `positron`), keyless, no Google/CARTO; config plugin is in `app.json`, requires a dev build.
 - Expo Go fallback `src/components/RealMap.tsx`: `react-native-maps` 1.29.11, `mapType="none"` + `UrlTile` OSM raster via `tile.openstreetmap.de` (keyless, light-only; avoids `tile.openstreetmap.org` app blocking).
 - Optional Google surface via `src/components/MapSurface.tsx` / `GoogleMapView.tsx` when `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set; otherwise dormant. Default path needs no Google key.
-- Search: Nominatim via `src/services/routing.ts` (`limit=8`, descriptive User-Agent, location bias). Routing: OSRM route geometry, steps, ETA/distance.
+- Search: Google Places (New) first when `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set (50-call session cap, cache, timeout, abort), Nominatim fallback via `src/services/routing.ts` (`limit=8`, descriptive User-Agent, location bias). Routing: OSRM route geometry, steps, ETA/distance.
 - Position/course: `src/services/location.ts` (`Accuracy.Highest`, `timeInterval: 1000`, `distanceInterval: 5`, `watchHeading` compass fallback).
-- Active camera: MapLibre `easeTo` / `fitBounds` (OpenFreeMap) and `animateCamera` (Expo Go fallback) drive the same follow/tilt/look-ahead behavior. Heading snaps to the projected OSRM route tangent while on-route; GPS course/compass is fallback. The rider is a flat geographic arrow polygon, and covered route is muted while only the untraveled route stays blue.
+- Active camera: MapLibre `easeTo` / `fitBounds` (OpenFreeMap) and `animateCamera` (Expo Go fallback) drive the same follow/tilt/look-ahead behavior. Live navigation renders the blue rider arrow at the real GPS position/course (OSRM projected tangent only during Simulate Ride or when GPS course is unavailable); covered route is muted while only the untraveled route stays blue. Home/idle map zooms to ~18 with a blue GPS circle and no green start pin; the destination is always a red pin (larger circle on arrival).
 - Public Nominatim/OSRM endpoints are rate-limited; internet is required for search/routing.
 
 ## What is built and working

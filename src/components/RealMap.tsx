@@ -1,8 +1,9 @@
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, Polygon, Polyline, UrlTile, type Region } from 'react-native-maps';
 import type { LatLng } from '../services/location';
-import { bearingBetween, createRiderArrowRing, offsetCoordinate } from '../services/routing';
+import { createRiderArrowRing, offsetCoordinate } from '../services/routing';
 import { useTheme } from '../theme/tokens';
 
 export type MapMode = 'idle' | 'preview' | 'active' | 'complete';
@@ -11,7 +12,6 @@ type Props = {
   mode: MapMode;
   current: LatLng | null;
   destination?: LatLng | null;
-  origin?: LatLng | null;
   arrivedPin?: boolean;
   route?: LatLng[];
   traveledRoute?: LatLng[];
@@ -19,6 +19,7 @@ type Props = {
   follow?: boolean;
   heading?: number | null;
   cameraDuration?: number;
+  recenterToken?: number;
   onUserGesture?: () => void;
 };
 
@@ -32,6 +33,8 @@ const DEFAULT_REGION: Region = {
 const LOOK_AHEAD_METERS = 55;
 const NAV_PITCH = 52;
 const NAV_ZOOM = 18;
+const IDLE_ZOOM = 18;
+const IDLE_DELTA = 0.012;
 
 function normalizeBearing(value: number) {
   return ((value % 360) + 360) % 360;
@@ -41,7 +44,6 @@ export function RealMap({
   mode,
   current,
   destination = null,
-  origin = null,
   arrivedPin = false,
   route = [],
   traveledRoute = [],
@@ -49,6 +51,7 @@ export function RealMap({
   follow = false,
   heading = 0,
   cameraDuration = 900,
+  recenterToken = 0,
   onUserGesture,
 }: Props) {
   const { colors, map } = useTheme();
@@ -56,14 +59,14 @@ export function RealMap({
   // Keyless OpenStreetMap.de raster tiles: Expo Go fallback (MapLibre needs a dev build).
   const tileUrl = 'https://tile.openstreetmap.de/{z}/{x}/{y}.png';
 
-  // Idle: keep the rider centered. Rotate the map to device/route heading so
-  // it is not static, but keep north-up until we have a real signal.
+  // Idle: zoom in to the rider's street so their exact position and nearby
+  // building footprints are easy to identify.
   useEffect(() => {
     if (mode !== 'idle' || !follow || !current) return;
     const hasSignal = (current.speed ?? 0) > 1 || (heading ?? 0) !== 0;
     const bearing = hasSignal ? normalizeBearing(heading ?? current.heading ?? 0) : 0;
-    mapRef.current?.animateCamera({ center: current, heading: bearing, pitch: 0, zoom: 15 }, { duration: 500 });
-  }, [current, follow, heading, mode]);
+    mapRef.current?.animateCamera({ center: current, heading: bearing, pitch: 0, zoom: IDLE_ZOOM }, { duration: 500 });
+  }, [current, follow, heading, mode, recenterToken]);
 
   // Preview: frame the whole route before START.
   useEffect(() => {
@@ -74,17 +77,17 @@ export function RealMap({
     });
   }, [mode, route]);
 
-  // Complete: frame the destination pin, the road rider position, and the start
-  // together so the last-mile gap is visible.
+  // Complete: frame the destination pin and the road rider position so the
+  // last-mile gap is visible.
   useEffect(() => {
     if (mode !== 'complete') return;
-    const points = [origin, current, destination].filter((p): p is LatLng => !!p);
+    const points = [current, destination].filter((p): p is LatLng => !!p);
     if (points.length === 0) return;
     mapRef.current?.fitToCoordinates(points, {
       edgePadding: { top: 140, right: 48, bottom: 170, left: 48 },
       animated: true,
     });
-  }, [current, destination, mode, origin]);
+  }, [current, destination, mode]);
 
   // Active: smooth native camera lock — GPS heading becomes map bearing,
   // the camera is pitched, and its center is biased ahead of the rider so the
@@ -97,10 +100,10 @@ export function RealMap({
       { center, heading: bearing, pitch: NAV_PITCH, zoom: NAV_ZOOM },
       { duration: cameraDuration },
     );
-  }, [cameraDuration, current, follow, heading, mode]);
+  }, [cameraDuration, current, follow, heading, mode, recenterToken]);
 
   const initial = current
-    ? { latitude: current.latitude, longitude: current.longitude, latitudeDelta: 0.04, longitudeDelta: 0.03 }
+    ? { latitude: current.latitude, longitude: current.longitude, latitudeDelta: IDLE_DELTA, longitudeDelta: IDLE_DELTA }
     : DEFAULT_REGION;
   const isActive = mode === 'active';
   const hasSplitRoute = traveledRoute.length > 1 || remainingRoute.length > 1;
@@ -147,11 +150,6 @@ export function RealMap({
             <Polyline coordinates={visibleRemaining} strokeWidth={6} strokeColor={map.route} />
           </>
         )}
-        {origin && (
-          <Marker coordinate={origin} anchor={{ x: 0.5, y: 0.5 }} title="Start">
-            <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: colors.success, borderWidth: 4, borderColor: colors.onSurface }} />
-          </Marker>
-        )}
         {destination && arrivedPin && (
           <Marker coordinate={destination} anchor={{ x: 0.5, y: 0.5 }} title="Destination">
             <View
@@ -171,20 +169,30 @@ export function RealMap({
           </Marker>
         )}
         {destination && !arrivedPin && (
-          <Marker coordinate={destination} pinColor={colors.primary} title="Destination" />
+          <Marker coordinate={destination} anchor={{ x: 0.5, y: 1 }} title="Destination">
+            <MaterialIcons
+              name="place"
+              size={36}
+              color={colors.error}
+              style={{ textShadowColor: 'rgba(0,0,0,0.45)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2 }}
+            />
+          </Marker>
         )}
         {current && !isActive && (
           <Marker coordinate={current} anchor={{ x: 0.5, y: 0.5 }} title="You">
-            <View
-              style={{
-                width: 18,
-                height: 18,
-                borderRadius: 9,
-                backgroundColor: map.puckHalo,
-                borderWidth: 3,
-                borderColor: colors.onPrimary,
-              }}
-            />
+            <View style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
+              <View style={{ position: 'absolute', width: 36, height: 36, borderRadius: 18, backgroundColor: map.puckHalo, opacity: 0.25 }} />
+              <View
+                style={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: 9,
+                  backgroundColor: map.puckHalo,
+                  borderWidth: 3,
+                  borderColor: '#FFFFFF',
+                }}
+              />
+            </View>
           </Marker>
         )}
         {riderArrow.length > 0 && (

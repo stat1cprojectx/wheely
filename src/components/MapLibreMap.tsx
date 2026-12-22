@@ -1,3 +1,4 @@
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import {
   Camera,
   GeoJSONSource,
@@ -20,7 +21,6 @@ type Props = {
   mode: MapMode;
   current?: LatLng | null;
   destination?: LatLng | null;
-  origin?: LatLng | null;
   arrivedPin?: boolean;
   route?: LatLng[];
   traveledRoute?: LatLng[];
@@ -28,6 +28,7 @@ type Props = {
   follow?: boolean;
   heading?: number | null;
   cameraDuration?: number;
+  recenterToken?: number;
   onUserGesture?: () => void;
 };
 
@@ -35,7 +36,7 @@ const DEFAULT_CENTER: LngLat = [-122.39, 37.792];
 const LOOK_AHEAD_METERS = 55;
 const NAV_PITCH = 52;
 const NAV_ZOOM = 18;
-const IDLE_ZOOM = 15;
+const IDLE_ZOOM = 18;
 
 function normalizeBearing(value: number) {
   return ((value % 360) + 360) % 360;
@@ -75,7 +76,6 @@ export function MapLibreMap({
   mode,
   current = null,
   destination = null,
-  origin = null,
   arrivedPin = false,
   route = [],
   traveledRoute = [],
@@ -83,6 +83,7 @@ export function MapLibreMap({
   follow = false,
   heading = 0,
   cameraDuration = 900,
+  recenterToken = 0,
   onUserGesture,
 }: Props) {
   const { colors, map, mode: themeMode } = useTheme();
@@ -171,7 +172,7 @@ export function MapLibreMap({
       pitch: 0,
       duration: 500,
     });
-  }, [current, follow, heading, mode, styleLoaded]);
+  }, [current, follow, heading, mode, recenterToken, styleLoaded]);
 
   // Preview: frame the whole OSRM route before START.
   useEffect(() => {
@@ -182,13 +183,13 @@ export function MapLibreMap({
     });
   }, [cameraDuration, mode, routeBounds, styleLoaded]);
 
-  // Complete: frame the destination pin, the road rider, and the start together.
+  // Complete: frame the destination pin and the road rider together.
   const completeBounds = useMemo(
     () =>
       pointsBounds(
-        [origin, current, destination].filter((point): point is LatLng => !!point),
+        [current, destination].filter((point): point is LatLng => !!point),
       ),
-    [current, destination, origin],
+    [current, destination],
   );
   useEffect(() => {
     if (!styleLoaded || mode !== 'complete' || !completeBounds) return;
@@ -210,7 +211,7 @@ export function MapLibreMap({
       pitch: NAV_PITCH,
       duration: cameraDuration,
     });
-  }, [cameraDuration, current, follow, heading, mode, styleLoaded]);
+  }, [cameraDuration, current, follow, heading, mode, recenterToken, styleLoaded]);
 
   return (
     <View style={StyleSheet.absoluteFill}>
@@ -307,43 +308,49 @@ export function MapLibreMap({
             />
           </GeoJSONSource>
         )}
-        {origin && (
-          <Marker id="wheely-origin" lngLat={[origin.longitude, origin.latitude]} anchor="center">
-            <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: colors.success, borderWidth: 4, borderColor: colors.onSurface }} />
-          </Marker>
-        )}
-        {destination && (
+        {destination && arrivedPin && (
           <Marker id="wheely-destination" lngLat={[destination.longitude, destination.latitude]} anchor="center">
             <View
               style={{
-                width: arrivedPin ? 40 : 20,
-                height: arrivedPin ? 40 : 20,
-                borderRadius: arrivedPin ? 20 : 10,
-                backgroundColor: arrivedPin ? colors.error : colors.primary,
-                borderWidth: arrivedPin ? 4 : 3,
-                borderColor: arrivedPin ? colors.onError : colors.onPrimary,
+                width: 40,
+                height: 40,
+                borderRadius: 20,
+                backgroundColor: colors.error,
+                borderWidth: 4,
+                borderColor: colors.onError,
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              {arrivedPin && (
-                <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.onError }} />
-              )}
+              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.onError }} />
             </View>
+          </Marker>
+        )}
+        {destination && !arrivedPin && (
+          <Marker id="wheely-destination" lngLat={[destination.longitude, destination.latitude]} anchor="bottom">
+            <MaterialIcons
+              name="place"
+              size={36}
+              color={colors.error}
+              style={{ textShadowColor: 'rgba(0,0,0,0.45)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2 }}
+            />
           </Marker>
         )}
         {current && !isActive && (
           <Marker id="wheely-rider" lngLat={[current.longitude, current.latitude]} anchor="center">
-            <View
-              style={{
-                width: 18,
-                height: 18,
-                borderRadius: 9,
-                backgroundColor: map.puckHalo,
-                borderWidth: 3,
-                borderColor: colors.onPrimary,
-              }}
-            />
+            <View style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }}>
+              <View style={{ position: 'absolute', width: 36, height: 36, borderRadius: 18, backgroundColor: map.puckHalo, opacity: 0.25 }} />
+              <View
+                style={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: 9,
+                  backgroundColor: map.puckHalo,
+                  borderWidth: 3,
+                  borderColor: '#FFFFFF',
+                }}
+              />
+            </View>
           </Marker>
         )}
       </Map>

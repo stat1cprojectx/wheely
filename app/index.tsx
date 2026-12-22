@@ -45,6 +45,7 @@ export default function LandingScreen() {
   const [playing, setPlaying] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [heading, setHeading] = useState(0);
+  const [recenterToken, setRecenterToken] = useState(0);
   const lastCoordRef = useRef<{ latitude: number; longitude: number } | null>(null);
 
   useEffect(() => {
@@ -155,12 +156,19 @@ export default function LandingScreen() {
               pointerEvents: showDestination ? 'none' : 'auto',
             }}
           >
-            <MapSurface mode="idle" current={current} follow heading={heading} />
+            <MapSurface
+              mode="idle"
+              current={current}
+              follow
+              heading={heading}
+              recenterToken={recenterToken}
+            />
             <View style={{ position: 'absolute', right: spacing.sm, bottom: spacing.sm, zIndex: 10 }}>
               <Focusable
                 id="recenter"
                 focus={focus}
                 onPress={() => {
+                  setRecenterToken((token) => token + 1);
                   getCurrentLocation().then(setCurrent).catch((error) => setLocationError(error instanceof Error ? error.message : 'Location unavailable'));
                 }}
                 accessibilityLabel="Recenter map"
