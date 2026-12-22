@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Text, View } from 'react-native';
+import { BackHandler, Text, View } from 'react-native';
 import { AiOverlay } from '../src/components/AiOverlay';
 import { AppShell } from '../src/components/AppShell';
 import { AppsView } from '../src/components/AppsView';
@@ -11,6 +11,7 @@ import { Focusable } from '../src/components/Focusable';
 import { MapSurface } from '../src/components/MapSurface';
 import { MediaCard } from '../src/components/MediaCard';
 import { NavBanner } from '../src/components/NavBanner';
+import { RoutePreview } from '../src/components/RoutePreview';
 import { useFocusScope } from '../src/input/useFocusScope';
 import { adaptiveNavCamera } from '../src/services/camera';
 import { getCurrentLocation, watchLocation, type LatLng } from '../src/services/location';
@@ -22,10 +23,12 @@ import {
   formatDuration,
   formatEta,
   formatSpeed,
+  identifyMapPlace,
+  isAbortError,
   projectRoute,
   reverseGeocodePoint,
-  snapToNearestRoad,
   type PlaceResult,
+  type RoutePlan,
 } from '../src/services/routing';
 import { createRouteSampler, SIMULATION_SPEED_MPS } from '../src/services/simulation';
 import { useAppStore } from '../src/store/appStore';
@@ -38,6 +41,8 @@ type SearchKind = 'origin' | 'destination';
 const PREVIEW_ORDER = ['change-origin', 'change-destination', 'start', 'play', 'ask-ai', 'more'];
 const ACTIVE_ORDER = ['exit', 'voice', 'simulate', 'prev', 'play', 'next', 'ask-ai', 'more'];
 const ACTIVE_UNFOLLOW_ORDER = ['recenter', 'exit', 'voice', 'simulate', 'prev', 'play', 'next', 'ask-ai', 'more'];
+const ACTIVE_REROUTE_ORDER = ['reroute-follow', 'reroute-ignore', ...ACTIVE_ORDER];
+const ACTIVE_UNFOLLOW_REROUTE_ORDER = ['reroute-follow', 'reroute-ignore', ...ACTIVE_UNFOLLOW_ORDER];
 const COMPLETE_ORDER = ['ive-arrived', 'search-again', 'ask-ai', 'more'];
 const PICK_ORDER = ['pick-confirm', 'pick-again', 'pick-cancel', 'pick-recenter', 'pick-north'];
 const APPS_ORDER_PREVIEW = ['start', 'apps-home', 'apps-alex', 'apps-coffee', 'apps-podcasts', 'apps-settings', 'ask-ai', 'more'];
@@ -47,7 +52,15 @@ const APPS_ORDER_COMPLETE = ['ive-arrived', 'apps-home', 'apps-alex', 'apps-coff
 const SIM_TICK_MS = 120;
 const TURN_ADVANCE_METERS = 30;
 const ARRIVAL_METERS = 15;
+const DIRECT_ARRIVAL_METERS = 25;
 const ROUTE_HEADING_MAX_DISTANCE = 25;
+const OFF_ROUTE_DISTANCE = 70;
+const BACK_ON_ROUTE_DISTANCE = 30;
+const OFF_ROUTE_SUSTAIN_MS = 3000;
+const ON_ROUTE_SUSTAIN_MS = 5000;
+const REROUTE_MIN_INTERVAL_MS = 15000;
+const REROUTE_MIN_MOVE_METERS = 30;
+const IGNORE_COOLDOWN_MS = 45000;
 
 function parseCoord(value: string | number | null | undefined) {
   if (value == null || value === '') return Number.NaN;
@@ -60,10 +73,12 @@ export default function NavigationScreen() {
   const navigation = useNavigation();
   const params = useLocalSearchParams<{
     destination?: string;
+    destinationSubtitle?: string;
     lat?: string;
     lon?: string;
-    routeLat?: string;
-    routeLon?: string;
+    openSearch?: string;
+    saveAs?: string;
+    initialQuery?: string;
   }>();
   const { colors } = useTheme();
   const units = useAppStore((s) => s.units);
@@ -73,6 +88,8 @@ export default function NavigationScreen() {
   const savedDestinationLat = useAppStore((s) => s.destinationLatitude);
   const savedDestinationLon = useAppStore((s) => s.destinationLongitude);
   const homePlace = useAppStore((s) => s.homePlace);
+  const saveHomePlace = useAppStore((s) => s.saveHomePlace);
+  const saveWorkPlace = useAppStore((s) => s.saveWorkPlace);
   const clearDestination = useAppStore((s) => s.clearDestination);
   const current = useNavigationStore((s) => s.current);
   const setCurrent = useNavigationStore((s) => s.setCurrent);
@@ -86,20 +103,22 @@ export default function NavigationScreen() {
   const setFollow = useNavigationStore((s) => s.setFollow);
 
   const [phase, setPhase] = useState<Phase>('preview');
-  const [search, setSearch] = useState<SearchKind | null>(null);
+  const [search, setSearch] = useState<SearchKind | null>(
+    params.openSearch === 'destination' || params.openSearch === 'origin' ? params.openSearch : null,
+  );
+  const [saveAs, setSaveAs] = useState<'home' | 'work' | null>(
+    params.saveAs === 'home' || params.saveAs === 'work' ? params.saveAs : null,
+  );
+  const [initialQuery, setInitialQuery] = useState(params.initialQuery ?? '');
   const [mapPickMode, setMapPickMode] = useState(false);
   const [northLocked, setNorthLocked] = useState(false);
+  const [offRouteSuggested, setOffRouteSuggested] = useState<RoutePlan | null>(null);
+  const [rerouteLoading, setRerouteLoading] = useState(false);
+  const [rerouteDismissed, setRerouteDismissed] = useState(false);
   const [pendingPin, setPendingPin] = useState<LatLng | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
-  const [snapping, setSnapping] = useState(false);
   const [smoothedSpeed, setSmoothedSpeed] = useState<number | null>(null);
-  const [mapRouteTarget, setMapRouteTarget] = useState<LatLng | null>(() => {
-    const rlat = parseCoord(params.routeLat);
-    const rlon = parseCoord(params.routeLon);
-    return Number.isFinite(rlat) && Number.isFinite(rlon)
-      ? { latitude: rlat, longitude: rlon }
-      : null;
-  });
+  const [mapRouteTarget, setMapRouteTarget] = useState<LatLng | null>(null);
   const [origin, setOrigin] = useState<{ coordinate: LatLng; name: string } | null>(null);
   // Latch the first known start so live GPS updates don't repeatedly refetch routes.
   const [routeOrigin, setRouteOrigin] = useState<LatLng | null>(null);
@@ -116,7 +135,6 @@ export default function NavigationScreen() {
   const isPreview = phase === 'preview';
   const complete = phase === 'complete';
   const lastCoordRef = useRef<LatLng | null>(null);
-  const routedFor = useRef<string | null>(null);
   const simDistanceRef = useRef(0);
   const arrivalRef = useRef(false);
   // True only for intentional exits (I've arrived / explicit leave) so system
@@ -127,6 +145,16 @@ export default function NavigationScreen() {
   const searchRef = useRef(search);
   const mapPickModeRef = useRef(mapPickMode);
   const previousZoomRef = useRef<number | undefined>(undefined);
+  const lastLongPressAtRef = useRef(0);
+  const tapAbortRef = useRef<AbortController | null>(null);
+  const reverseAbortRef = useRef<AbortController | null>(null);
+  const lastTapRef = useRef<{ at: number; coordinate: LatLng; named: boolean } | null>(null);
+  const offRouteSinceRef = useRef<number | null>(null);
+  const onRouteSinceRef = useRef<number | null>(null);
+  const lastRerouteAtRef = useRef(0);
+  const rerouteOriginRef = useRef<LatLng | null>(null);
+  const rerouteAbortRef = useRef<AbortController | null>(null);
+  const snoozeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   phaseRef.current = phase;
   appsOpenRef.current = appsOpen;
   searchRef.current = search;
@@ -136,19 +164,40 @@ export default function NavigationScreen() {
     const lat = selectedDestination?.coordinate.latitude ?? parseCoord(params.lat ?? savedDestinationLat);
     const lon = selectedDestination?.coordinate.longitude ?? parseCoord(params.lon ?? savedDestinationLon);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const explicit = Number.isFinite(parseCoord(params.lat)) && Number.isFinite(parseCoord(params.lon));
     return {
       id: selectedDestination?.id ?? 'destination',
-      name: selectedDestination?.name ?? destinationName ?? params.destination ?? 'Destination',
-      subtitle: selectedDestination?.subtitle ?? destinationSubtitle ?? 'Selected destination',
+      name: selectedDestination?.name ?? (explicit ? params.destination : destinationName) ?? params.destination ?? 'Destination',
+      subtitle: selectedDestination?.subtitle ?? (explicit ? params.destinationSubtitle : destinationSubtitle) ?? 'Selected destination',
       coordinate: { latitude: lat, longitude: lon },
     };
-  }, [destinationName, destinationSubtitle, params.destination, params.lat, params.lon, savedDestinationLat, savedDestinationLon, selectedDestination]);
+  }, [destinationName, destinationSubtitle, params.destination, params.destinationSubtitle, params.lat, params.lon, savedDestinationLat, savedDestinationLon, selectedDestination]);
   const destination = destinationPlace?.name ?? 'Destination';
   // Free-form map pins route to the nearest drivable road; searched places route
   // directly to their own coordinate.
   const routeDestination = destinationPlace
     ? mapRouteTarget ?? destinationPlace.coordinate
     : null;
+
+  const clearOffRoute = useCallback(() => {
+    rerouteAbortRef.current?.abort();
+    rerouteAbortRef.current = null;
+    clearTimeout(snoozeTimerRef.current ?? undefined);
+    snoozeTimerRef.current = null;
+    offRouteSinceRef.current = null;
+    onRouteSinceRef.current = null;
+    rerouteOriginRef.current = null;
+    setOffRouteSuggested(null);
+    setRerouteLoading(false);
+    setRerouteDismissed(false);
+  }, []);
+
+  useEffect(() => () => {
+    rerouteAbortRef.current?.abort();
+    tapAbortRef.current?.abort();
+    reverseAbortRef.current?.abort();
+    clearTimeout(snoozeTimerRef.current ?? undefined);
+  }, []);
 
   const applyLocation = useCallback(
     (coord: LatLng) => {
@@ -183,18 +232,59 @@ export default function NavigationScreen() {
   }, [current, origin, routeOrigin]);
 
   const desiredOrigin = origin?.coordinate ?? routeOrigin;
+  const routedFor = useRef<string | null>(null);
+  // Expo Router can reuse a mounted /navigation route when pushed with new
+  // params; reset its state only when the incoming launch params actually change.
+  const paramKey = [
+    params.openSearch ?? '',
+    params.saveAs ?? '',
+    params.initialQuery ?? '',
+    params.destination ?? '',
+    params.destinationSubtitle ?? '',
+    params.lat ?? '',
+    params.lon ?? '',
+  ].join('|');
+  const appliedParamKeyRef = useRef(paramKey);
+  useEffect(() => {
+    if (appliedParamKeyRef.current === paramKey) return;
+    appliedParamKeyRef.current = paramKey;
+    clearOffRoute();
+    reverseAbortRef.current?.abort();
+    reverseAbortRef.current = null;
+    useNavigationStore.getState().clear();
+    lastCoordRef.current = null;
+    arrivalRef.current = false;
+    setPhase('preview');
+    setSearch(params.openSearch === 'destination' || params.openSearch === 'origin' ? params.openSearch : null);
+    setSaveAs(params.saveAs === 'home' || params.saveAs === 'work' ? params.saveAs : null);
+    setInitialQuery(params.initialQuery ?? '');
+    setSelectedDestination(null);
+    setMapRouteTarget(null);
+    setOrigin(null);
+    setRouteOrigin(null);
+    setFinished(false);
+    setResumeDistance(null);
+    routedFor.current = null;
+  }, [clearOffRoute, paramKey, params.destination, params.destinationSubtitle, params.initialQuery, params.lat, params.lon, params.openSearch, params.saveAs]);
   useEffect(() => {
     if (!desiredOrigin || !destinationPlace || !routeDestination || arrivalRef.current) return;
     const key = `${desiredOrigin.latitude.toFixed(5)},${desiredOrigin.longitude.toFixed(5)}->${routeDestination.latitude.toFixed(6)},${routeDestination.longitude.toFixed(6)}`;
     if (routedFor.current === key) return;
     routedFor.current = key;
     setLoading(true);
-    fetchRoute(desiredOrigin, { ...destinationPlace, coordinate: routeDestination })
-      .then(setRoute)
+    const controller = new AbortController();
+    fetchRoute(desiredOrigin, { ...destinationPlace, coordinate: routeDestination }, controller.signal)
+      .then((plan) => {
+        if (controller.signal.aborted) return;
+        setRoute(plan);
+        setLoading(false);
+      })
       .catch((e) => {
+        if (controller.signal.aborted || isAbortError(e)) return;
         routedFor.current = null;
         setError(e instanceof Error ? e.message : 'Route failed');
       });
+    return () => controller.abort();
   }, [desiredOrigin, destinationPlace, routeDestination, setError, setLoading, setRoute]);
 
   useEffect(() => {
@@ -235,6 +325,65 @@ export default function NavigationScreen() {
     () => (route && current ? projectRoute(current, route.coordinates) : null),
     [current, route],
   );
+
+  // Continuously watch for off-route riding and suggest a fresh ride-quality
+  // route from the rider's real position. Ignoring a suggestion silences the
+  // prompt briefly but never stops monitoring or reaching the destination.
+  const offRouteDistance = projection?.distanceToRoute ?? 0;
+  useEffect(() => {
+    if (phase !== 'active' || simulating || !current || !destinationPlace || !routeDestination) return;
+    const now = Date.now();
+
+    if (offRouteDistance > OFF_ROUTE_DISTANCE) {
+      onRouteSinceRef.current = null;
+      if (offRouteSinceRef.current == null) offRouteSinceRef.current = now;
+    } else if (offRouteDistance <= BACK_ON_ROUTE_DISTANCE) {
+      offRouteSinceRef.current = null;
+      if (onRouteSinceRef.current == null) onRouteSinceRef.current = now;
+      if (now - onRouteSinceRef.current >= ON_ROUTE_SUSTAIN_MS) {
+        onRouteSinceRef.current = null;
+        rerouteOriginRef.current = null;
+        setOffRouteSuggested(null);
+        setRerouteLoading(false);
+      }
+    } else {
+      onRouteSinceRef.current = null;
+    }
+
+    const sustained =
+      offRouteSinceRef.current != null && now - offRouteSinceRef.current >= OFF_ROUTE_SUSTAIN_MS;
+    if (!sustained) return;
+    const movedEnough =
+      !rerouteOriginRef.current ||
+      distanceMeters(rerouteOriginRef.current, current) >= REROUTE_MIN_MOVE_METERS;
+    if (!movedEnough || now - lastRerouteAtRef.current < REROUTE_MIN_INTERVAL_MS) return;
+
+    lastRerouteAtRef.current = now;
+    rerouteOriginRef.current = current;
+    rerouteAbortRef.current?.abort();
+    const controller = new AbortController();
+    rerouteAbortRef.current = controller;
+    setRerouteLoading(true);
+    fetchRoute(current, { ...destinationPlace, coordinate: routeDestination }, controller.signal)
+      .then((plan) => {
+        if (controller.signal.aborted || phaseRef.current !== 'active') return;
+        setOffRouteSuggested(plan);
+      })
+      .catch((error) => {
+        if (!isAbortError(error)) setRerouteLoading(false);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRerouteLoading(false);
+      });
+  }, [
+    current,
+    destinationPlace,
+    offRouteDistance,
+    phase,
+    routeDestination,
+    simulating,
+  ]);
+
   // The rider marker sits on the road-snapped route point. Once finished it
   // stays at the route end so the gap to the destination pin stays visible.
   const riderPoint = finished
@@ -285,6 +434,8 @@ export default function NavigationScreen() {
   const openSearch = useCallback((kind: SearchKind) => {
     setAppsOpen(false);
     setShowAi(false);
+    setSaveAs(null);
+    setInitialQuery('');
     setSearch(kind);
   }, []);
 
@@ -295,12 +446,22 @@ export default function NavigationScreen() {
       if (projection && projection.distanceFromStart > ARRIVAL_METERS && riderPoint) {
         setOrigin({ coordinate: riderPoint, name: 'Current location' });
       }
+      reverseAbortRef.current?.abort();
+      reverseAbortRef.current = null;
       arrivalRef.current = false;
+      clearOffRoute();
       setFinished(false);
       setResumeDistance(null);
       setSelectedDestination(place);
       setMapRouteTarget(place.routeCoordinate ?? null);
       setDestination(place.name, place.subtitle, place.coordinate);
+      if (saveAs === 'home') {
+        saveHomePlace({ id: place.id, label: 'Home', name: place.name, subtitle: place.subtitle, latitude: place.coordinate.latitude, longitude: place.coordinate.longitude });
+      } else if (saveAs === 'work') {
+        saveWorkPlace({ id: place.id, label: 'Work', name: place.name, subtitle: place.subtitle, latitude: place.coordinate.latitude, longitude: place.coordinate.longitude });
+      }
+      setSaveAs(null);
+      setInitialQuery('');
       setSearch(null);
       setMapPickMode(false);
       setPendingPin(null);
@@ -309,10 +470,12 @@ export default function NavigationScreen() {
       setSimulating(false);
       setError(null);
     },
-    [projection, riderPoint, setDestination, setError, setFollow],
+    [clearOffRoute, projection, riderPoint, saveAs, saveHomePlace, saveWorkPlace, setDestination, setError, setFollow],
   );
 
   const openMapPick = useCallback(() => {
+    tapAbortRef.current?.abort();
+    lastTapRef.current = null;
     setSearch(null);
     setAppsOpen(false);
     setShowAi(false);
@@ -325,6 +488,8 @@ export default function NavigationScreen() {
   }, [setFollow]);
 
   const cancelMapPick = useCallback(() => {
+    tapAbortRef.current?.abort();
+    lastTapRef.current = null;
     setMapPickMode(false);
     setPendingPin(null);
     setPickError(null);
@@ -333,28 +498,90 @@ export default function NavigationScreen() {
     setSearch('destination');
   }, [setFollow]);
 
-  const confirmMapPin = useCallback(async () => {
-    if (!pendingPin || snapping) return;
-    setSnapping(true);
-    setPickError(null);
-    try {
-      const [snapped, reverse] = await Promise.all([
-        snapToNearestRoad(pendingPin),
-        reverseGeocodePoint(pendingPin),
-      ]);
-      handlePickDestination({
-        id: 'map-pin',
-        name: reverse?.name ?? 'Selected on map',
-        subtitle: reverse?.subtitle ?? `${pendingPin.latitude.toFixed(5)}, ${pendingPin.longitude.toFixed(5)}`,
-        coordinate: pendingPin,
-        routeCoordinate: snapped,
-      });
-    } catch (e) {
-      setPickError(e instanceof Error ? e.message : 'Could not find a road near that point');
-    } finally {
-      setSnapping(false);
+  // Commit the preview immediately; OSRM /route snaps the endpoint to the
+  // nearest drivable road on its own, so no blocking /nearest call is needed.
+  const confirmMapPin = useCallback(() => {
+    if (!pendingPin) return;
+    const coord = pendingPin;
+    const id = `map-pin-${Date.now()}`;
+    handlePickDestination({
+      id,
+      name: 'Selected on map',
+      subtitle: `${coord.latitude.toFixed(5)}, ${coord.longitude.toFixed(5)}`,
+      coordinate: coord,
+    });
+    const controller = new AbortController();
+    reverseAbortRef.current = controller;
+    reverseGeocodePoint(coord, controller.signal)
+      .then((reverse) => {
+        if (controller.signal.aborted || !reverse) return;
+        setSelectedDestination((place) =>
+          place?.id === id ? { ...place, name: reverse.name, subtitle: reverse.subtitle } : place,
+        );
+        if (useAppStore.getState().destination === 'Selected on map') {
+          setDestination(reverse.name, reverse.subtitle, coord);
+        }
+      })
+      .catch(() => undefined);
+  }, [handlePickDestination, pendingPin, setDestination]);
+
+  const goToIdentifiedPlace = useCallback(
+    (coord: LatLng, name: string, subtitle: string) => {
+      handlePickDestination({ id: 'map-place', name, subtitle, coordinate: coord });
+    },
+    [handlePickDestination],
+  );
+
+  // Short tap: native POI or reverse-geocoded named place charts a route right
+  // away; unnamed points still require the long-press pin confirmation.
+  const handleMapTap = async (coord: LatLng, poiName?: string) => {
+    if (!mapPickModeRef.current || Date.now() - lastLongPressAtRef.current < 700) return;
+    const now = Date.now();
+    const previous = lastTapRef.current;
+    if (previous && now - previous.at < 400 && distanceMeters(previous.coordinate, coord) < 20) {
+      if (previous.named || !poiName) return;
+      tapAbortRef.current?.abort();
     }
-  }, [handlePickDestination, pendingPin, snapping]);
+    lastTapRef.current = { at: now, coordinate: coord, named: !!poiName };
+    if (poiName) {
+      goToIdentifiedPlace(coord, poiName, 'Selected on map');
+      return;
+    }
+    tapAbortRef.current?.abort();
+    const controller = new AbortController();
+    tapAbortRef.current = controller;
+    try {
+      const identified = await identifyMapPlace(coord, controller.signal);
+      if (controller.signal.aborted || !mapPickModeRef.current) return;
+      if (identified) {
+        goToIdentifiedPlace(coord, identified.name, identified.subtitle);
+        return;
+      }
+      setPendingPin(coord);
+      setPickError(null);
+      focus.focus('pick-confirm');
+    } catch (error) {
+      if (isAbortError(error) || !mapPickModeRef.current) return;
+      setPendingPin(coord);
+      setPickError(null);
+      focus.focus('pick-confirm');
+    }
+  };
+
+  const acceptReroute = useCallback(() => {
+    if (!offRouteSuggested) return;
+    clearOffRoute();
+    setRoute(offRouteSuggested);
+    setFollow(true);
+    lastRerouteAtRef.current = Date.now();
+    rerouteOriginRef.current = current;
+  }, [clearOffRoute, current, offRouteSuggested, setFollow, setRoute]);
+
+  const ignoreReroute = useCallback(() => {
+    setRerouteDismissed(true);
+    clearTimeout(snoozeTimerRef.current ?? undefined);
+    snoozeTimerRef.current = setTimeout(() => setRerouteDismissed(false), IGNORE_COOLDOWN_MS);
+  }, []);
 
   const handlePickOrigin = useCallback(
     (place: PlaceResult) => {
@@ -396,21 +623,23 @@ export default function NavigationScreen() {
       return;
     }
     arrivalRef.current = false;
+    clearOffRoute();
     simDistanceRef.current = resumeDistance ?? 0;
     setResumeDistance(null);
     setPhase('active');
     setFollow(true);
     setActiveStepIndex(route && route.steps.length > 1 ? 1 : 0);
-  }, [finished, openSearch, resumeDistance, route, setFollow]);
+  }, [clearOffRoute, finished, openSearch, resumeDistance, route, setFollow]);
 
   // Back/EXIT during a ride pauses on the From/To preview, keeping the gray/blue
   // progress split so START resumes the remaining route.
   const pauseNavigation = useCallback(() => {
+    clearOffRoute();
     setSimulating(false);
     setResumeDistance(projection?.distanceFromStart ?? simDistanceRef.current);
     setPhase('preview');
     setFollow(false);
-  }, [projection, setFollow]);
+  }, [clearOffRoute, projection, setFollow]);
 
   // Shared handler for D-pad Back and system back (gesture/hardware).
   const handleBack = useCallback(() => {
@@ -442,6 +671,7 @@ export default function NavigationScreen() {
 
   const stopNavigation = useCallback(() => {
     allowSystemBackRef.current = true;
+    clearOffRoute();
     setSimulating(false);
     clearDestination();
     setSelectedDestination(null);
@@ -449,7 +679,7 @@ export default function NavigationScreen() {
     setFinished(false);
     useNavigationStore.getState().clear();
     router.back();
-  }, [clearDestination, router]);
+  }, [clearDestination, clearOffRoute, router]);
 
   // Phone swipe-back / Android hardware back bypass the focus-scope handler.
   // Intercept removal and treat it like a normal Back action.
@@ -484,18 +714,30 @@ export default function NavigationScreen() {
   }, [handleBack, stopNavigation]);
 
   // Simulated or live arrival stays on screen: the finished view shows the
-  // destination pin, the road position, and the two follow-up actions.
+  // destination pin, the road position, and the two follow-up actions. A direct
+  // distance check also catches riders who ignored reroutes and reached the
+  // destination via their own way.
   useEffect(() => {
-    if (phase !== 'active' || !projection || arrivalRef.current) return;
-    if (projection.remainingMeters > ARRIVAL_METERS) return;
+    if (phase !== 'active' || arrivalRef.current) return;
+    const directArrival =
+      !!current &&
+      !!destinationPlace &&
+      (distanceMeters(current, destinationPlace.coordinate) <= DIRECT_ARRIVAL_METERS ||
+        (!!routeDestination && distanceMeters(current, routeDestination) <= DIRECT_ARRIVAL_METERS));
+    const routeArrival = !!projection && projection.remainingMeters <= ARRIVAL_METERS;
+    if (!routeArrival && !directArrival) return;
     arrivalRef.current = true;
+    clearOffRoute();
     setSimulating(false);
     setFinished(true);
     setResumeDistance(null);
     setPhase('complete');
     setFollow(false);
-    applyLocation({ ...projection.point, speed: 0, heading: projection.bearing });
-  }, [applyLocation, phase, projection, setFollow]);
+    const arrivedPoint = directArrival && current ? current : (projection?.point ?? current);
+    if (arrivedPoint) {
+      applyLocation({ ...arrivedPoint, speed: 0, heading: arrivedPoint.heading ?? projection?.bearing ?? 0 });
+    }
+  }, [applyLocation, clearOffRoute, current, destinationPlace, phase, projection, routeDestination, setFollow]);
 
   const recenter = useCallback(() => {
     setRecenterToken((token) => token + 1);
@@ -527,6 +769,10 @@ export default function NavigationScreen() {
   }, [setFollow]);
 
   const pickOrder = pendingPin ? PICK_ORDER : ['pick-cancel', 'pick-recenter', 'pick-north'];
+  const showRerouteCard =
+    phase === 'active' && !simulating && !rerouteDismissed && (!!offRouteSuggested || rerouteLoading);
+  const showRerouteActions =
+    phase === 'active' && !simulating && !!offRouteSuggested && !rerouteDismissed;
   const order = mapPickMode
     ? pickOrder
     : appsOpen
@@ -535,9 +781,11 @@ export default function NavigationScreen() {
         ? PREVIEW_ORDER
         : complete
           ? COMPLETE_ORDER
-          : follow
-            ? ACTIVE_ORDER
-            : ACTIVE_UNFOLLOW_ORDER;
+          : showRerouteActions
+            ? (follow ? ACTIVE_REROUTE_ORDER : ACTIVE_UNFOLLOW_REROUTE_ORDER)
+            : follow
+              ? ACTIVE_ORDER
+              : ACTIVE_UNFOLLOW_ORDER;
 
   const focus = useFocusScope({
     id: 'navigation',
@@ -551,11 +799,15 @@ export default function NavigationScreen() {
           ? 'start'
           : complete
             ? 'ive-arrived'
-            : follow
-              ? 'exit'
-              : 'recenter',
+            : showRerouteActions
+              ? 'reroute-follow'
+              : follow
+                ? 'exit'
+                : 'recenter',
     onEnter: (id) => {
       switch (id) {
+        case 'reroute-follow': acceptReroute(); return;
+        case 'reroute-ignore': ignoreReroute(); return;
         case 'pick-confirm': void confirmMapPin(); return;
         case 'pick-again': setPendingPin(null); setPickError(null); return;
         case 'pick-cancel': cancelMapPick(); return;
@@ -665,7 +917,7 @@ export default function NavigationScreen() {
 
   return (
     <AppShell
-      footer={search || mapPickMode ? null : <Dock focus={focus} onAskAi={() => setShowAi((v) => !v)} onMore={() => setAppsOpen((v) => !v)} moreActive={appsOpen} />}
+      footer={search ? null : <Dock focus={focus} onAskAi={() => setShowAi((v) => !v)} onMore={() => setAppsOpen((v) => !v)} moreActive={appsOpen} />}
     >
       <View style={{ flex: 1, minHeight: 0, flexDirection: 'column', gap: spacing.sm }}>
 
@@ -697,9 +949,13 @@ export default function NavigationScreen() {
             arrivedPin={complete}
             allowRotation={mapPickMode}
             northLocked={mapPickMode && northLocked}
+            onMapTap={mapPickMode ? handleMapTap : undefined}
             onLongPress={
               mapPickMode
                 ? (coord) => {
+                    lastLongPressAtRef.current = Date.now();
+                    tapAbortRef.current?.abort();
+                    lastTapRef.current = null;
                     setPendingPin(coord);
                     setPickError(null);
                     focus.focus('pick-confirm');
@@ -748,7 +1004,7 @@ export default function NavigationScreen() {
                 <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>
                   {pendingPin
                     ? `${pendingPin.latitude.toFixed(5)}, ${pendingPin.longitude.toFixed(5)} — confirm or long press again`
-                    : 'Long press anywhere on the map to drop a pin'}
+                    : 'Tap a named place, or long press anywhere to drop a pin'}
                 </Text>
               </View>
 
@@ -759,7 +1015,7 @@ export default function NavigationScreen() {
                     <Focusable
                       id="pick-confirm"
                       focus={focus}
-                      onPress={() => void confirmMapPin()}
+                      onPress={confirmMapPin}
                       accessibilityLabel="Use this destination"
                       radius={radius.md}
                       style={{
@@ -773,9 +1029,8 @@ export default function NavigationScreen() {
                         borderColor: colors.primary,
                       }}
                     >
-                      {snapping && <ActivityIndicator size="small" color={colors.onPrimaryContainer} />}
                       <Text style={[type.labelLg, { color: colors.onPrimaryContainer }]}>
-                        {snapping ? 'Finding road…' : 'USE THIS DESTINATION'}
+                        USE THIS DESTINATION
                       </Text>
                     </Focusable>
                   )}
@@ -865,114 +1120,22 @@ export default function NavigationScreen() {
               </View>
             </View>
           ) : isPreview ? (
-            <>
-              <View
-                style={{
-                  position: 'absolute',
-                  top: spacing.sm,
-                  left: spacing.sm,
-                  right: spacing.sm,
-                  zIndex: 10,
-                  borderRadius: radius.lg,
-                  backgroundColor: colors.surfaceContainerLow,
-                  borderWidth: 1,
-                  borderColor: colors.outlineVariant,
-                  padding: spacing.sm,
-                  gap: spacing.xs,
-                }}
-              >
-                <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-                  <View style={{ width: 16, alignItems: 'center', paddingVertical: 14, gap: 4 }}>
-                    <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: colors.success }} />
-                    <View style={{ flex: 1, width: 2, backgroundColor: colors.outlineVariant }} />
-                    <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: colors.error }} />
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
-                    <Focusable
-                      id="change-origin"
-                      focus={focus}
-                      onPress={() => openSearch('origin')}
-                      accessibilityLabel="Change starting point"
-                      radius={radius.md}
-                      style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 46 }}
-                    >
-                      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                        <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>FROM</Text>
-                        <Text style={[type.bodyMd, { color: colors.onSurface }]} numberOfLines={1}>
-                          {origin?.name ?? 'Current location'}
-                        </Text>
-                      </View>
-                      <MaterialIcons name="edit" size={18} color={colors.onSurfaceVariant} />
-                    </Focusable>
-                    <View style={{ height: 1, backgroundColor: colors.outlineVariant }} />
-                    <Focusable
-                      id="change-destination"
-                      focus={focus}
-                      onPress={() => openSearch('destination')}
-                      accessibilityLabel="Change destination"
-                      radius={radius.md}
-                      style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 46 }}
-                    >
-                      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                        <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>TO</Text>
-                        <Text style={[type.bodyMd, { color: colors.onSurface }]} numberOfLines={1}>{destination}</Text>
-                      </View>
-                      <MaterialIcons name="edit" size={18} color={colors.onSurfaceVariant} />
-                    </Focusable>
-                  </View>
-                </View>
-                <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm, borderTopWidth: 1, borderTopColor: colors.outlineVariant, paddingTop: spacing.xs }}>
-                  <Text style={[type.monoMd, { color: colors.secondary }]}>
-                    {loading ? '...' : formatDuration(previewDuration)}
-                  </Text>
-                  <Text style={{ color: colors.outline }}>•</Text>
-                  <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]}>
-                    {formatDistance(previewDistance, units)}
-                  </Text>
-                  {finished && (
-                    <>
-                      <Text style={{ color: colors.outline }}>•</Text>
-                      <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>Route complete</Text>
-                    </>
-                  )}
-                </View>
-                {!finished && coveredDistance > ARRIVAL_METERS && (
-                  <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]}>
-                    {formatDistance(coveredDistance, units)} covered • {formatDistance(activeDistance, units)} left
-                  </Text>
-                )}
-                {lastMileGap > 5 && (
-                  <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]}>
-                    Route ends at nearest road • {formatDistance(lastMileGap, units)} to pin
-                  </Text>
-                )}
-              </View>
-
-              <View style={{ position: 'absolute', left: spacing.sm, right: spacing.sm, bottom: spacing.sm, zIndex: 10 }}>
-                <Focusable
-                  id="start"
-                  focus={focus}
-                  onPress={finished ? () => openSearch('destination') : startNavigation}
-                  accessibilityLabel={finished ? 'Search for another destination' : 'Start navigation'}
-                  radius={radius.lg}
-                  style={{
-                    minHeight: 64,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: spacing.sm,
-                    borderRadius: radius.lg,
-                    backgroundColor: colors.success,
-                    borderColor: colors.success,
-                  }}
-                >
-                  <MaterialIcons name={finished ? 'search' : 'play-arrow'} size={30} color={colors.onSuccess} />
-                  <Text style={[type.headlineMd, { color: colors.onSuccess }]}>
-                    {finished ? 'SEARCH AGAIN' : coveredDistance > ARRIVAL_METERS ? 'RESUME' : 'START'}
-                  </Text>
-                </Focusable>
-              </View>
-            </>
+            <RoutePreview
+              focus={focus}
+              originName={origin?.name ?? 'Current location'}
+              destinationName={destination}
+              loading={loading}
+              durationSeconds={previewDuration}
+              distanceMeters={previewDistance}
+              coveredDistance={coveredDistance}
+              activeDistance={activeDistance}
+              lastMileGap={lastMileGap}
+              finished={finished}
+              onChangeOrigin={() => openSearch('origin')}
+              onChangeDestination={() => openSearch('destination')}
+              onStart={startNavigation}
+              onSearchAgain={() => openSearch('destination')}
+            />
           ) : complete ? (
             <>
               <View
@@ -1051,13 +1214,85 @@ export default function NavigationScreen() {
             </>
           ) : (
             <>
-              <View style={{ position: 'absolute', top: spacing.sm, left: spacing.sm, right: spacing.sm, zIndex: 10 }}>
+              <View
+                style={{
+                  position: 'absolute',
+                  top: spacing.sm,
+                  left: spacing.sm,
+                  right: spacing.sm,
+                  zIndex: 10,
+                  gap: spacing.xs,
+                }}
+              >
                 <NavBanner
                   step={nextStep}
                   distanceToTurn={distanceToTurn}
                   destination={destination}
                   units={units}
                 />
+                {showRerouteCard && (
+                  <View
+                    style={{
+                      borderRadius: radius.lg,
+                      backgroundColor: colors.primaryContainer,
+                      borderWidth: 1,
+                      borderColor: colors.primary,
+                      padding: spacing.sm,
+                      gap: spacing.xs,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
+                      <MaterialIcons name="alt-route" size={20} color={colors.onPrimaryContainer} />
+                      <Text style={[type.labelLg, { color: colors.onPrimaryContainer }]}>
+                        {offRouteSuggested ? 'OFF ROUTE · NEW ROUTE READY' : 'OFF ROUTE · RECALCULATING'}
+                      </Text>
+                    </View>
+                    {offRouteSuggested && (
+                      <Text style={[type.monoSml, { color: colors.onPrimaryContainer }]}>
+                        {formatDuration(offRouteSuggested.durationSeconds)} •{' '}
+                        {formatDistance(offRouteSuggested.distanceMeters, units)} • smoother roads
+                      </Text>
+                    )}
+                    {showRerouteActions && (
+                      <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+                        <Focusable
+                          id="reroute-follow"
+                          focus={focus}
+                          onPress={acceptReroute}
+                          accessibilityLabel="Follow the new route"
+                          radius={radius.md}
+                          style={{
+                            flex: 1,
+                            minHeight: 44,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: colors.primary,
+                            borderColor: colors.primary,
+                          }}
+                        >
+                          <Text style={[type.labelLg, { color: colors.onPrimary }]}>FOLLOW</Text>
+                        </Focusable>
+                        <Focusable
+                          id="reroute-ignore"
+                          focus={focus}
+                          onPress={ignoreReroute}
+                          accessibilityLabel="Ignore the new route"
+                          radius={radius.md}
+                          style={{
+                            flex: 1,
+                            minHeight: 44,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: colors.surfaceContainerLow,
+                            borderColor: colors.outlineVariant,
+                          }}
+                        >
+                          <Text style={[type.labelSm, { color: colors.onSurface }]}>IGNORE</Text>
+                        </Focusable>
+                      </View>
+                    )}
+                  </View>
+                )}
               </View>
 
               <View
@@ -1212,7 +1447,7 @@ export default function NavigationScreen() {
                   pointerEvents="none"
                   style={{
                     position: 'absolute',
-                    top: 96,
+                    top: showRerouteCard ? 240 : 96,
                     left: spacing.sm,
                     zIndex: 10,
                     borderRadius: radius.full,
@@ -1231,7 +1466,7 @@ export default function NavigationScreen() {
             <View
               style={{
                 position: 'absolute',
-                top: isPreview ? 188 : 96,
+                top: isPreview ? 188 : showRerouteCard ? 240 : 96,
                 left: spacing.sm,
                 right: spacing.sm,
                 zIndex: 11,
@@ -1254,7 +1489,13 @@ export default function NavigationScreen() {
           {search && (
             <DestinationOverlay
               mode={search}
-              onClose={() => setSearch(null)}
+              saveAs={saveAs}
+              initialQuery={initialQuery}
+              onClose={() => {
+                setSearch(null);
+                setSaveAs(null);
+                setInitialQuery('');
+              }}
               onPick={search === 'origin' ? handlePickOrigin : handlePickDestination}
               onPickCurrentLocation={search === 'origin' ? handlePickCurrentLocation : undefined}
               onPickOnMap={search === 'destination' ? openMapPick : undefined}

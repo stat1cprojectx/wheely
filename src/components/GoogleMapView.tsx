@@ -40,6 +40,7 @@ type Props = {
   allowRotation?: boolean;
   northLocked?: boolean;
   onLongPress?: (coordinate: LatLng) => void;
+  onMapTap?: (coordinate: LatLng, poiName?: string) => void;
   onUserGesture?: () => void;
   onRotationGesture?: () => void;
 };
@@ -67,6 +68,7 @@ export function GoogleMapView({
   allowRotation = false,
   northLocked = false,
   onLongPress,
+  onMapTap,
   onUserGesture,
   onRotationGesture,
 }: Props) {
@@ -152,6 +154,8 @@ export function GoogleMapView({
       pitchEnabled={isActive}
       scrollDuringRotateOrZoomEnabled
       onPanDrag={() => onUserGesture?.()}
+      onPress={(event) => onMapTap?.(event.nativeEvent.coordinate)}
+      onPoiClick={(event) => onMapTap?.(event.nativeEvent.coordinate, event.nativeEvent.name)}
       onLongPress={(event) => onLongPress?.(event.nativeEvent.coordinate)}
       onRegionChange={(_, details) => {
         if (details.isGesture) onUserGesture?.();

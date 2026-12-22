@@ -36,6 +36,7 @@ type Props = {
   allowRotation?: boolean;
   northLocked?: boolean;
   onLongPress?: (coordinate: LatLng) => void;
+  onMapTap?: (coordinate: LatLng, poiName?: string) => void;
   onUserGesture?: () => void;
   onRotationGesture?: () => void;
 };
@@ -65,6 +66,16 @@ function lineFeatures(coordinates: LatLng[]) {
         },
       ]
     : [];
+}
+
+function poiNameFromFeatures(features: GeoJSON.Feature[] | undefined): string | undefined {
+  for (const feature of features ?? []) {
+    const props = feature.properties as Record<string, unknown> | null | undefined;
+    if (!props || (!props.class && !props.subclass && !props.type)) continue;
+    const name = props.name ?? props['name:en'];
+    if (typeof name === 'string' && name.trim()) return name.trim();
+  }
+  return undefined;
 }
 
 function pointsBounds(points: LatLng[]): LngLatBounds | null {
@@ -98,6 +109,7 @@ export function MapLibreMap({
   allowRotation = false,
   northLocked = false,
   onLongPress,
+  onMapTap,
   onUserGesture,
   onRotationGesture,
 }: Props) {
@@ -242,6 +254,14 @@ export function MapLibreMap({
         touchPitch={isActive}
         onWillStartLoadingMap={() => setStyleLoaded(false)}
         onDidFinishLoadingMap={() => setStyleLoaded(true)}
+        onPress={(event) => {
+          const native = event.nativeEvent;
+          const features = 'features' in native ? native.features : undefined;
+          onMapTap?.(
+            { longitude: native.lngLat[0], latitude: native.lngLat[1] },
+            poiNameFromFeatures(features),
+          );
+        }}
         onLongPress={(event) =>
           onLongPress?.({
             longitude: event.nativeEvent.lngLat[0],

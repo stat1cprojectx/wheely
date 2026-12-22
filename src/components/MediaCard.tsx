@@ -13,14 +13,14 @@ type Props = {
   onNext?: () => void;
 };
 
-function Artwork() {
+function Artwork({ size = 56, iconSize = 28 }: { size?: number; iconSize?: number }) {
   const { colors } = useTheme();
   return (
     <View
       style={{
-        width: 56,
-        height: 56,
-        borderRadius: radius.md,
+        width: size,
+        height: size,
+        borderRadius: size > 80 ? radius.lg : radius.md,
         backgroundColor: colors.primaryContainer,
         borderWidth: 1,
         borderColor: colors.outlineVariant,
@@ -28,7 +28,7 @@ function Artwork() {
         justifyContent: 'center',
       }}
     >
-      <MaterialIcons name="graphic-eq" size={28} color={colors.onPrimaryContainer} />
+      <MaterialIcons name="graphic-eq" size={iconSize} color={colors.onPrimaryContainer} />
     </View>
   );
 }
@@ -141,54 +141,52 @@ export function MediaCard({ focus, variant = 'compact', playing, onTogglePlay, o
     );
   }
 
+  // Large landing variant: fills the second of the three main sections with a
+  // bigger artwork block and title while keeping the same playback controls.
   return (
     <View
       style={{
+        flex: 1,
+        minHeight: 168,
         borderRadius: radius.xl,
         backgroundColor: colors.surfaceContainer,
         borderWidth: 1,
         borderColor: colors.outlineVariant,
-        padding: spacing.lg,
-        gap: spacing.lg,
+        padding: spacing.md,
+        justifyContent: 'space-between',
+        gap: spacing.sm,
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-        <Artwork />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={[type.headlineMd, { color: colors.onSurface }]} numberOfLines={1}>Everything In Its Right Place</Text>
-          <Text style={[type.bodyMd, { color: colors.onSurfaceVariant }]}>Radiohead</Text>
-        </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>Recent media • Spotify</Text>
+        <MaterialIcons name="graphic-eq" size={18} color={colors.onSurfaceVariant} />
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xl }}>
-        <Focusable
-          id="prev"
-          focus={focus}
-          onPress={onPrevious}
-          accessibilityLabel="Previous track"
-          radius={radius.full}
-          style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceContainerHigh, borderColor: colors.outlineVariant }}
-        >
-          <MaterialIcons name="skip-previous" size={26} color={colors.onSurface} />
-        </Focusable>
+      <View style={{ flex: 1, minHeight: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+        <Artwork size={120} iconSize={52} />
+        <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
+          <Text style={[type.headlineLg, { color: colors.onSurface }]} numberOfLines={2}>
+            Everything In Its Right Place
+          </Text>
+          <Text style={[type.titleLg, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
+            Radiohead
+          </Text>
+        </View>
         <Focusable
           id="play"
           focus={focus}
           onPress={onTogglePlay}
           accessibilityLabel={playing ? 'Pause' : 'Play'}
           radius={radius.full}
-          style={{ width: 58, height: 58, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary, borderColor: colors.primary }}
+          style={{
+            width: 64,
+            height: 64,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: colors.primary,
+            borderColor: colors.primary,
+          }}
         >
-          <MaterialIcons name={playing ? 'pause' : 'play-arrow'} size={32} color={colors.onPrimary} />
-        </Focusable>
-        <Focusable
-          id="next"
-          focus={focus}
-          onPress={onNext}
-          accessibilityLabel="Next track"
-          radius={radius.full}
-          style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceContainerHigh, borderColor: colors.outlineVariant }}
-        >
-          <MaterialIcons name="skip-next" size={26} color={colors.onSurface} />
+          <MaterialIcons name={playing ? 'pause' : 'play-arrow'} size={34} color={colors.onPrimary} />
         </Focusable>
       </View>
     </View>

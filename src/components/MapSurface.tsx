@@ -22,6 +22,7 @@ type Props = {
   allowRotation?: boolean;
   northLocked?: boolean;
   onLongPress?: (coordinate: LatLng) => void;
+  onMapTap?: (coordinate: LatLng, poiName?: string) => void;
   onUserGesture?: () => void;
   onRotationGesture?: () => void;
 };
@@ -60,6 +61,7 @@ export function MapSurface({
   allowRotation,
   northLocked,
   onLongPress,
+  onMapTap,
   onUserGesture,
   onRotationGesture,
 }: Props) {
@@ -81,6 +83,7 @@ export function MapSurface({
     allowRotation,
     northLocked,
     onLongPress,
+    onMapTap,
     onUserGesture,
     onRotationGesture,
   };
