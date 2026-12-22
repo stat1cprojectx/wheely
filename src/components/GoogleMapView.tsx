@@ -25,6 +25,7 @@ type Props = {
   mode: 'idle' | 'preview' | 'active' | 'complete';
   current?: LatLng | null;
   destination?: LatLng | null;
+  pendingPin?: LatLng | null;
   arrivedPin?: boolean;
   route?: LatLng[];
   traveledRoute?: LatLng[];
@@ -33,6 +34,9 @@ type Props = {
   heading?: number | null;
   cameraDuration?: number;
   recenterToken?: number;
+  zoom?: number;
+  lookAheadMeters?: number;
+  onLongPress?: (coordinate: LatLng) => void;
   onUserGesture?: () => void;
 };
 
@@ -45,6 +49,7 @@ export function GoogleMapView({
   mode,
   current = null,
   destination = null,
+  pendingPin = null,
   arrivedPin = false,
   route = [],
   traveledRoute = [],
@@ -53,6 +58,9 @@ export function GoogleMapView({
   heading = 0,
   cameraDuration = 900,
   recenterToken = 0,
+  zoom = NAV_ZOOM,
+  lookAheadMeters = LOOK_AHEAD_METERS,
+  onLongPress,
   onUserGesture,
 }: Props) {
   const { colors, map, mode: themeMode } = useTheme();
@@ -90,17 +98,18 @@ export function GoogleMapView({
   useEffect(() => {
     if (mode !== 'active' || !follow || !current) return;
     const bearing = normalizeBearing(heading ?? current.heading ?? 0);
-    const center = offsetCoordinate(current, bearing, LOOK_AHEAD_METERS);
+    const center = offsetCoordinate(current, bearing, lookAheadMeters);
     mapRef.current?.animateCamera(
-      { center, heading: bearing, pitch: NAV_PITCH, zoom: NAV_ZOOM },
+      { center, heading: bearing, pitch: NAV_PITCH, zoom },
       { duration: cameraDuration },
     );
-  }, [cameraDuration, current, follow, heading, mode, recenterToken]);
+  }, [cameraDuration, current, follow, heading, lookAheadMeters, mode, recenterToken, zoom]);
 
   const initial = current
     ? { latitude: current.latitude, longitude: current.longitude, latitudeDelta: IDLE_DELTA, longitudeDelta: IDLE_DELTA }
     : INITIAL_REGION;
   const isActive = mode === 'active';
+  const pinCoordinate = pendingPin ?? destination;
   const hasSplitRoute = traveledRoute.length > 1 || remainingRoute.length > 1;
   const visibleRemaining = hasSplitRoute ? remainingRoute : route;
   const riderArrow = useMemo(
@@ -127,6 +136,7 @@ export function GoogleMapView({
       pitchEnabled={isActive}
       scrollDuringRotateOrZoomEnabled
       onPanDrag={() => onUserGesture?.()}
+      onLongPress={(event) => onLongPress?.(event.nativeEvent.coordinate)}
       onRegionChange={(_, details) => {
         if (details.isGesture) onUserGesture?.();
       }}
@@ -143,8 +153,8 @@ export function GoogleMapView({
           <Polyline coordinates={visibleRemaining} strokeWidth={6} strokeColor={map.route} />
         </>
       )}
-      {destination && arrivedPin && (
-        <Marker coordinate={destination} anchor={{ x: 0.5, y: 0.5 }} title="Destination">
+      {pinCoordinate && arrivedPin && (
+        <Marker coordinate={pinCoordinate} anchor={{ x: 0.5, y: 0.5 }} title="Destination">
           <View
             style={{
               width: 40,
@@ -161,8 +171,8 @@ export function GoogleMapView({
           </View>
         </Marker>
       )}
-      {destination && !arrivedPin && (
-        <Marker coordinate={destination} anchor={{ x: 0.5, y: 1 }} title="Destination">
+      {pinCoordinate && !arrivedPin && (
+        <Marker coordinate={pinCoordinate} anchor={{ x: 0.5, y: 1 }} title="Destination">
           <MaterialIcons
             name="place"
             size={36}

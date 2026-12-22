@@ -8,6 +8,7 @@ type Props = {
   mode: 'idle' | 'preview' | 'active' | 'complete';
   current?: LatLng | null;
   destination?: LatLng | null;
+  pendingPin?: LatLng | null;
   arrivedPin?: boolean;
   route?: LatLng[];
   traveledRoute?: LatLng[];
@@ -16,6 +17,9 @@ type Props = {
   heading?: number | null;
   cameraDuration?: number;
   recenterToken?: number;
+  zoom?: number;
+  lookAheadMeters?: number;
+  onLongPress?: (coordinate: LatLng) => void;
   onUserGesture?: () => void;
 };
 
@@ -39,6 +43,7 @@ export function MapSurface({
   mode,
   current = null,
   destination = null,
+  pendingPin = null,
   arrivedPin = false,
   route = [],
   traveledRoute = [],
@@ -47,12 +52,16 @@ export function MapSurface({
   heading = 0,
   cameraDuration,
   recenterToken,
+  zoom,
+  lookAheadMeters,
+  onLongPress,
   onUserGesture,
 }: Props) {
   const common = {
     mode,
     current,
     destination,
+    pendingPin,
     arrivedPin,
     route,
     traveledRoute,
@@ -61,6 +70,9 @@ export function MapSurface({
     heading,
     cameraDuration,
     recenterToken,
+    zoom,
+    lookAheadMeters,
+    onLongPress,
     onUserGesture,
   };
 

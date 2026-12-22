@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Text, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Text, View } from 'react-native';
 import { AiOverlay } from '../src/components/AiOverlay';
 import { AppShell } from '../src/components/AppShell';
 import { AppsView } from '../src/components/AppsView';
@@ -13,12 +13,13 @@ import { MediaCard } from '../src/components/MediaCard';
 import { QuickActions } from '../src/components/QuickActions';
 import { useFocusScope } from '../src/input/useFocusScope';
 import { getCurrentLocation, isMeaningfulHeading, watchHeading, watchLocation } from '../src/services/location';
-import { bearingBetween } from '../src/services/routing';
+import { bearingBetween, reverseGeocodePoint, snapToNearestRoad } from '../src/services/routing';
 import type { PlaceResult } from '../src/services/routing';
 import { useAppStore } from '../src/store/appStore';
 import { useNavigationStore } from '../src/store/navigationStore';
 import { radius, spacing, type, useTheme } from '../src/theme/tokens';
 
+const PICK_ORDER = ['pick-confirm', 'pick-again', 'pick-cancel', 'recenter'];
 const BASE_ORDER = ['recenter', 'where-to', 'home', 'work', 'call', 'play', 'ask-ai', 'more'];
 const APPS_ORDER = [
   'recenter', 'where-to', 'home', 'work',
@@ -37,6 +38,10 @@ export default function LandingScreen() {
   const current = useNavigationStore((s) => s.current);
   const setCurrent = useNavigationStore((s) => s.setCurrent);
   const [showDestination, setShowDestination] = useState(false);
+  const [mapPickMode, setMapPickMode] = useState(false);
+  const [pendingPin, setPendingPin] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [pickError, setPickError] = useState<string | null>(null);
+  const [snapping, setSnapping] = useState(false);
   const [destinationQuery, setDestinationQuery] = useState('');
   const [saveAs, setSaveAs] = useState<'home' | 'work' | null>(null);
   const [showAi, setShowAi] = useState(false);
@@ -46,6 +51,7 @@ export default function LandingScreen() {
   const [locationError, setLocationError] = useState<string | null>(null);
   const [heading, setHeading] = useState(0);
   const [recenterToken, setRecenterToken] = useState(0);
+  const [pickFollow, setPickFollow] = useState(true);
   const lastCoordRef = useRef<{ latitude: number; longitude: number } | null>(null);
 
   useEffect(() => {
@@ -85,8 +91,67 @@ export default function LandingScreen() {
       saveWorkPlace({ id: place.id, label: 'Work', name: place.name, subtitle: place.subtitle, latitude: place.coordinate.latitude, longitude: place.coordinate.longitude });
     }
     setShowDestination(false);
+    setMapPickMode(false);
     setSaveAs(null);
-    router.push({ pathname: '/navigation', params: { destination: place.name, lat: String(place.coordinate.latitude), lon: String(place.coordinate.longitude) } });
+    router.push({
+      pathname: '/navigation',
+      params: {
+        destination: place.name,
+        lat: String(place.coordinate.latitude),
+        lon: String(place.coordinate.longitude),
+        ...(place.routeCoordinate
+          ? { routeLat: String(place.routeCoordinate.latitude), routeLon: String(place.routeCoordinate.longitude) }
+          : {}),
+      },
+    });
+  };
+
+  const recenterMap = () => {
+    setPickFollow(true);
+    setRecenterToken((token) => token + 1);
+    getCurrentLocation()
+      .then(setCurrent)
+      .catch((error) => setLocationError(error instanceof Error ? error.message : 'Location unavailable'));
+  };
+
+  const openMapPick = () => {
+    setShowDestination(false);
+    setSaveAs(null);
+    setPendingPin(null);
+    setPickError(null);
+    setPickFollow(true);
+    setRecenterToken((token) => token + 1);
+    setMapPickMode(true);
+  };
+
+  const cancelMapPick = () => {
+    setMapPickMode(false);
+    setPendingPin(null);
+    setPickError(null);
+    setShowDestination(true);
+  };
+
+  const confirmMapPin = async () => {
+    if (!pendingPin || snapping) return;
+    setSnapping(true);
+    setPickError(null);
+    try {
+      const [snapped, reverse] = await Promise.all([
+        snapToNearestRoad(pendingPin),
+        reverseGeocodePoint(pendingPin),
+      ]);
+      goToPlace({
+        id: 'map-pin',
+        name: reverse?.name ?? 'Selected on map',
+        subtitle: reverse?.subtitle ?? `${pendingPin.latitude.toFixed(5)}, ${pendingPin.longitude.toFixed(5)}`,
+        coordinate: pendingPin,
+        routeCoordinate: snapped,
+      });
+    } catch (e) {
+      setPickError(e instanceof Error ? e.message : 'Could not find a road near that point');
+    } finally {
+      setSnapping(false);
+    }
   };
 
   const startSaved = (kind: 'home' | 'work') => {
@@ -100,14 +165,19 @@ export default function LandingScreen() {
     goToPlace({ id: place.id, name: place.name, subtitle: place.subtitle ?? kind, coordinate: { latitude: place.latitude, longitude: place.longitude } });
   };
 
+  const pickOrder = pendingPin ? PICK_ORDER : ['pick-cancel', 'recenter'];
+
   const focus = useFocusScope({
     id: 'landing',
     priority: 0,
-    order: showDestination ? [] : appsOpen ? APPS_ORDER : BASE_ORDER,
-    initial: 'where-to',
+    order: mapPickMode ? pickOrder : showDestination ? [] : appsOpen ? APPS_ORDER : BASE_ORDER,
+    initial: mapPickMode ? (pendingPin ? 'pick-confirm' : 'pick-cancel') : 'where-to',
     onEnter: (id) => {
       switch (id) {
-        case 'recenter': return;
+        case 'pick-confirm': void confirmMapPin(); return;
+        case 'pick-again': setPendingPin(null); setPickError(null); return;
+        case 'pick-cancel': cancelMapPick(); return;
+        case 'recenter': recenterMap(); return;
         case 'where-to': setSaveAs(null); setDestinationQuery(''); setShowDestination(true); return;
         case 'home': startSaved('home'); return;
         case 'work': startSaved('work'); return;
@@ -123,6 +193,10 @@ export default function LandingScreen() {
       }
     },
     onBack: () => {
+      if (mapPickMode) {
+        cancelMapPick();
+        return true;
+      }
       if (appsOpen) setAppsOpen(false);
       return true;
     },
@@ -131,7 +205,7 @@ export default function LandingScreen() {
   return (
     <AppShell
       footer={
-        showDestination ? undefined : (
+        showDestination || mapPickMode ? undefined : (
           <Dock focus={focus} onAskAi={() => setShowAi((v) => !v)} onMore={() => setAppsOpen((v) => !v)} moreActive={appsOpen} />
         )
       }
@@ -159,18 +233,33 @@ export default function LandingScreen() {
             <MapSurface
               mode="idle"
               current={current}
-              follow
+              follow={mapPickMode ? pickFollow : true}
               heading={heading}
               recenterToken={recenterToken}
+              pendingPin={mapPickMode ? pendingPin : null}
+              onLongPress={
+                mapPickMode
+                  ? (coord) => {
+                      setPendingPin(coord);
+                      setPickError(null);
+                      focus.focus('pick-confirm');
+                    }
+                  : undefined
+              }
+              onUserGesture={mapPickMode ? () => setPickFollow(false) : undefined}
             />
-            <View style={{ position: 'absolute', right: spacing.sm, bottom: spacing.sm, zIndex: 10 }}>
+            <View
+              style={{
+                position: 'absolute',
+                right: spacing.sm,
+                bottom: mapPickMode ? 112 : spacing.sm,
+                zIndex: 25,
+              }}
+            >
               <Focusable
                 id="recenter"
                 focus={focus}
-                onPress={() => {
-                  setRecenterToken((token) => token + 1);
-                  getCurrentLocation().then(setCurrent).catch((error) => setLocationError(error instanceof Error ? error.message : 'Location unavailable'));
-                }}
+                onPress={recenterMap}
                 accessibilityLabel="Recenter map"
                 radius={radius.full}
                 style={{
@@ -187,12 +276,101 @@ export default function LandingScreen() {
               </Focusable>
             </View>
 
-            {!!locationError && (
+            {!!locationError && !mapPickMode && (
               <View style={{ position: 'absolute', left: spacing.sm, bottom: spacing.sm, right: 60, backgroundColor: colors.surfaceContainerLow, borderRadius: radius.md, padding: spacing.sm, borderWidth: 1, borderColor: colors.outlineVariant }}>
                 <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]} numberOfLines={2}>{locationError}</Text>
               </View>
             )}
           </View>
+
+          {mapPickMode && (
+            <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 20, justifyContent: 'space-between', padding: spacing.sm, pointerEvents: 'box-none' }}>
+              <View
+                style={{
+                  backgroundColor: colors.surfaceContainerLow,
+                  borderRadius: radius.md,
+                  borderWidth: 1,
+                  borderColor: colors.outlineVariant,
+                  padding: spacing.sm,
+                }}
+              >
+                <Text style={[type.labelLg, { color: colors.onSurface }]}>
+                  {pendingPin ? 'Destination pin selected' : 'Select destination on map'}
+                </Text>
+                <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>
+                  {pendingPin
+                    ? `${pendingPin.latitude.toFixed(5)}, ${pendingPin.longitude.toFixed(5)} — confirm or long press again`
+                    : 'Long press anywhere on the map to drop a pin'}
+                </Text>
+              </View>
+
+              <View style={{ gap: spacing.xs }}>
+                {!!pickError && <Text style={[type.bodySm, { color: colors.error }]}>{pickError}</Text>}
+                <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+                  {pendingPin && (
+                    <Focusable
+                      id="pick-confirm"
+                      focus={focus}
+                      onPress={() => void confirmMapPin()}
+                      accessibilityLabel="Use this destination"
+                      radius={radius.md}
+                      style={{
+                        flex: 2,
+                        minHeight: 48,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: spacing.xs,
+                        backgroundColor: colors.primaryContainer,
+                        borderColor: colors.primary,
+                      }}
+                    >
+                      {snapping && <ActivityIndicator size="small" color={colors.onPrimaryContainer} />}
+                      <Text style={[type.labelLg, { color: colors.onPrimaryContainer }]}>
+                        {snapping ? 'Finding road…' : 'USE THIS DESTINATION'}
+                      </Text>
+                    </Focusable>
+                  )}
+                  {pendingPin && (
+                    <Focusable
+                      id="pick-again"
+                      focus={focus}
+                      onPress={() => { setPendingPin(null); setPickError(null); }}
+                      accessibilityLabel="Pick another point"
+                      radius={radius.md}
+                      style={{
+                        flex: 1,
+                        minHeight: 48,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: colors.surfaceContainerLow,
+                        borderColor: colors.outlineVariant,
+                      }}
+                    >
+                      <Text style={[type.labelSm, { color: colors.onSurface }]}>PICK AGAIN</Text>
+                    </Focusable>
+                  )}
+                  <Focusable
+                    id="pick-cancel"
+                    focus={focus}
+                    onPress={cancelMapPick}
+                    accessibilityLabel="Cancel map destination"
+                    radius={radius.md}
+                    style={{
+                      flex: 1,
+                      minHeight: 48,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: colors.surfaceContainerLow,
+                      borderColor: colors.outlineVariant,
+                    }}
+                  >
+                    <Text style={[type.labelSm, { color: colors.onSurface }]}>CANCEL</Text>
+                  </Focusable>
+                </View>
+              </View>
+            </View>
+          )}
 
           {showDestination && (
             <DestinationOverlay
@@ -202,6 +380,7 @@ export default function LandingScreen() {
                 setSaveAs(null);
               }}
               onPick={(place) => goToPlace(place, saveAs ?? undefined)}
+              onPickOnMap={openMapPick}
               saveAs={saveAs}
               initialQuery={destinationQuery}
               autoFocus
@@ -227,7 +406,7 @@ export default function LandingScreen() {
           )}
         </View>
 
-        {!showDestination && (
+        {!showDestination && !mapPickMode && (
           <QuickActions
             focus={focus}
             onWhereTo={() => { setSaveAs(null); setDestinationQuery(''); setShowDestination(true); }}
@@ -239,7 +418,7 @@ export default function LandingScreen() {
           />
         )}
 
-        {!showDestination && (
+        {!showDestination && !mapPickMode && (
           <View style={{ flexShrink: 0 }}>
             {appsOpen ? (
               <AppsView

@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Text, View } from 'react-native';
 import { AiOverlay } from '../src/components/AiOverlay';
 import { AppShell } from '../src/components/AppShell';
 import { AppsView } from '../src/components/AppsView';
@@ -12,6 +12,7 @@ import { MapSurface } from '../src/components/MapSurface';
 import { MediaCard } from '../src/components/MediaCard';
 import { NavBanner } from '../src/components/NavBanner';
 import { useFocusScope } from '../src/input/useFocusScope';
+import { adaptiveNavCamera } from '../src/services/camera';
 import { getCurrentLocation, watchLocation, type LatLng } from '../src/services/location';
 import {
   bearingBetween,
@@ -22,6 +23,8 @@ import {
   formatEta,
   formatSpeed,
   projectRoute,
+  reverseGeocodePoint,
+  snapToNearestRoad,
   type PlaceResult,
 } from '../src/services/routing';
 import { createRouteSampler, SIMULATION_SPEED_MPS } from '../src/services/simulation';
@@ -36,6 +39,7 @@ const PREVIEW_ORDER = ['change-origin', 'change-destination', 'start', 'play', '
 const ACTIVE_ORDER = ['exit', 'voice', 'simulate', 'prev', 'play', 'next', 'ask-ai', 'more'];
 const ACTIVE_UNFOLLOW_ORDER = ['recenter', 'exit', 'voice', 'simulate', 'prev', 'play', 'next', 'ask-ai', 'more'];
 const COMPLETE_ORDER = ['ive-arrived', 'search-again', 'ask-ai', 'more'];
+const PICK_ORDER = ['pick-confirm', 'pick-again', 'pick-cancel', 'pick-recenter'];
 const APPS_ORDER_PREVIEW = ['start', 'apps-home', 'apps-alex', 'apps-coffee', 'apps-podcasts', 'apps-settings', 'ask-ai', 'more'];
 const APPS_ORDER_ACTIVE = ['exit', 'apps-home', 'apps-alex', 'apps-coffee', 'apps-podcasts', 'apps-settings', 'ask-ai', 'more'];
 const APPS_ORDER_COMPLETE = ['ive-arrived', 'apps-home', 'apps-alex', 'apps-coffee', 'apps-podcasts', 'apps-settings', 'ask-ai', 'more'];
@@ -54,7 +58,13 @@ function parseCoord(value: string | number | null | undefined) {
 export default function NavigationScreen() {
   const router = useRouter();
   const navigation = useNavigation();
-  const params = useLocalSearchParams<{ destination?: string; lat?: string; lon?: string }>();
+  const params = useLocalSearchParams<{
+    destination?: string;
+    lat?: string;
+    lon?: string;
+    routeLat?: string;
+    routeLon?: string;
+  }>();
   const { colors } = useTheme();
   const units = useAppStore((s) => s.units);
   const setDestination = useAppStore((s) => s.setDestination);
@@ -77,6 +87,18 @@ export default function NavigationScreen() {
 
   const [phase, setPhase] = useState<Phase>('preview');
   const [search, setSearch] = useState<SearchKind | null>(null);
+  const [mapPickMode, setMapPickMode] = useState(false);
+  const [pendingPin, setPendingPin] = useState<LatLng | null>(null);
+  const [pickError, setPickError] = useState<string | null>(null);
+  const [snapping, setSnapping] = useState(false);
+  const [smoothedSpeed, setSmoothedSpeed] = useState<number | null>(null);
+  const [mapRouteTarget, setMapRouteTarget] = useState<LatLng | null>(() => {
+    const rlat = parseCoord(params.routeLat);
+    const rlon = parseCoord(params.routeLon);
+    return Number.isFinite(rlat) && Number.isFinite(rlon)
+      ? { latitude: rlat, longitude: rlon }
+      : null;
+  });
   const [origin, setOrigin] = useState<{ coordinate: LatLng; name: string } | null>(null);
   // Latch the first known start so live GPS updates don't repeatedly refetch routes.
   const [routeOrigin, setRouteOrigin] = useState<LatLng | null>(null);
@@ -102,9 +124,12 @@ export default function NavigationScreen() {
   const phaseRef = useRef(phase);
   const appsOpenRef = useRef(appsOpen);
   const searchRef = useRef(search);
+  const mapPickModeRef = useRef(mapPickMode);
+  const previousZoomRef = useRef<number | undefined>(undefined);
   phaseRef.current = phase;
   appsOpenRef.current = appsOpen;
   searchRef.current = search;
+  mapPickModeRef.current = mapPickMode;
 
   const destinationPlace = useMemo<PlaceResult | null>(() => {
     const lat = selectedDestination?.coordinate.latitude ?? parseCoord(params.lat ?? savedDestinationLat);
@@ -118,6 +143,11 @@ export default function NavigationScreen() {
     };
   }, [destinationName, destinationSubtitle, params.destination, params.lat, params.lon, savedDestinationLat, savedDestinationLon, selectedDestination]);
   const destination = destinationPlace?.name ?? 'Destination';
+  // Free-form map pins route to the nearest drivable road; searched places route
+  // directly to their own coordinate.
+  const routeDestination = destinationPlace
+    ? mapRouteTarget ?? destinationPlace.coordinate
+    : null;
 
   const applyLocation = useCallback(
     (coord: LatLng) => {
@@ -153,18 +183,18 @@ export default function NavigationScreen() {
 
   const desiredOrigin = origin?.coordinate ?? routeOrigin;
   useEffect(() => {
-    if (!desiredOrigin || !destinationPlace || arrivalRef.current) return;
-    const key = `${desiredOrigin.latitude.toFixed(5)},${desiredOrigin.longitude.toFixed(5)}->${destinationPlace.coordinate.latitude.toFixed(6)},${destinationPlace.coordinate.longitude.toFixed(6)}`;
+    if (!desiredOrigin || !destinationPlace || !routeDestination || arrivalRef.current) return;
+    const key = `${desiredOrigin.latitude.toFixed(5)},${desiredOrigin.longitude.toFixed(5)}->${routeDestination.latitude.toFixed(6)},${routeDestination.longitude.toFixed(6)}`;
     if (routedFor.current === key) return;
     routedFor.current = key;
     setLoading(true);
-    fetchRoute(desiredOrigin, destinationPlace)
+    fetchRoute(desiredOrigin, { ...destinationPlace, coordinate: routeDestination })
       .then(setRoute)
       .catch((e) => {
         routedFor.current = null;
         setError(e instanceof Error ? e.message : 'Route failed');
       });
-  }, [desiredOrigin, destinationPlace, setError, setLoading, setRoute]);
+  }, [desiredOrigin, destinationPlace, routeDestination, setError, setLoading, setRoute]);
 
   useEffect(() => {
     setActiveStepIndex(route && route.steps.length > 1 ? 1 : 0);
@@ -239,6 +269,18 @@ export default function NavigationScreen() {
   const mapRider = !simulating && !finished ? (current ?? riderPoint) : riderPoint;
   const mapHeading = !simulating && gpsHeading != null ? gpsHeading : riderHeading;
 
+  // EMA over ~1 s GPS ticks keeps speed-based zoom smooth; transition only on
+  // half-zoom steps via adaptiveNavCamera hysteresis.
+  useEffect(() => {
+    const target = simulating ? SIMULATION_SPEED_MPS : (current?.speed ?? 0);
+    setSmoothedSpeed((prev) => (prev == null ? target : prev * 0.7 + target * 0.3));
+  }, [current, simulating]);
+  const navCamera = useMemo(() => {
+    const next = adaptiveNavCamera(smoothedSpeed ?? 0, previousZoomRef.current);
+    previousZoomRef.current = next.zoom;
+    return next;
+  }, [smoothedSpeed]);
+
   const openSearch = useCallback((kind: SearchKind) => {
     setAppsOpen(false);
     setShowAi(false);
@@ -256,8 +298,11 @@ export default function NavigationScreen() {
       setFinished(false);
       setResumeDistance(null);
       setSelectedDestination(place);
+      setMapRouteTarget(place.routeCoordinate ?? null);
       setDestination(place.name, place.subtitle, place.coordinate);
       setSearch(null);
+      setMapPickMode(false);
+      setPendingPin(null);
       setPhase('preview');
       setFollow(false);
       setSimulating(false);
@@ -265,6 +310,48 @@ export default function NavigationScreen() {
     },
     [projection, riderPoint, setDestination, setError, setFollow],
   );
+
+  const openMapPick = useCallback(() => {
+    setSearch(null);
+    setAppsOpen(false);
+    setShowAi(false);
+    setPendingPin(null);
+    setPickError(null);
+    setFollow(true);
+    setRecenterToken((token) => token + 1);
+    setMapPickMode(true);
+  }, [setFollow]);
+
+  const cancelMapPick = useCallback(() => {
+    setMapPickMode(false);
+    setPendingPin(null);
+    setPickError(null);
+    setFollow(false);
+    setSearch('destination');
+  }, [setFollow]);
+
+  const confirmMapPin = useCallback(async () => {
+    if (!pendingPin || snapping) return;
+    setSnapping(true);
+    setPickError(null);
+    try {
+      const [snapped, reverse] = await Promise.all([
+        snapToNearestRoad(pendingPin),
+        reverseGeocodePoint(pendingPin),
+      ]);
+      handlePickDestination({
+        id: 'map-pin',
+        name: reverse?.name ?? 'Selected on map',
+        subtitle: reverse?.subtitle ?? `${pendingPin.latitude.toFixed(5)}, ${pendingPin.longitude.toFixed(5)}`,
+        coordinate: pendingPin,
+        routeCoordinate: snapped,
+      });
+    } catch (e) {
+      setPickError(e instanceof Error ? e.message : 'Could not find a road near that point');
+    } finally {
+      setSnapping(false);
+    }
+  }, [handlePickDestination, pendingPin, snapping]);
 
   const handlePickOrigin = useCallback(
     (place: PlaceResult) => {
@@ -324,6 +411,10 @@ export default function NavigationScreen() {
 
   // Shared handler for D-pad Back and system back (gesture/hardware).
   const handleBack = useCallback(() => {
+    if (mapPickModeRef.current) {
+      cancelMapPick();
+      return true;
+    }
     if (appsOpenRef.current) {
       setAppsOpen(false);
       return true;
@@ -344,7 +435,7 @@ export default function NavigationScreen() {
     }
     // Preview: allow the route to leave.
     return false;
-  }, [pauseNavigation, setFollow]);
+  }, [cancelMapPick, pauseNavigation, setFollow]);
 
   const stopNavigation = useCallback(() => {
     allowSystemBackRef.current = true;
@@ -417,31 +508,48 @@ export default function NavigationScreen() {
     setFollow(true);
   }, [applyLocation, origin, sampler, setError, setFollow, simulating]);
 
-  const order = appsOpen
-    ? (phase === 'active' ? APPS_ORDER_ACTIVE : complete ? APPS_ORDER_COMPLETE : APPS_ORDER_PREVIEW)
-    : isPreview
-      ? PREVIEW_ORDER
-      : complete
-        ? COMPLETE_ORDER
-        : follow
-          ? ACTIVE_ORDER
-          : ACTIVE_UNFOLLOW_ORDER;
+  const recenterPick = useCallback(() => {
+    setRecenterToken((token) => token + 1);
+    setFollow(true);
+    getCurrentLocation()
+      .then(applyLocation)
+      .catch((e) => setError(e instanceof Error ? e.message : 'Location unavailable'));
+  }, [applyLocation, setError, setFollow]);
+
+  const pickOrder = pendingPin ? PICK_ORDER : ['pick-cancel', 'pick-recenter'];
+  const order = mapPickMode
+    ? pickOrder
+    : appsOpen
+      ? (phase === 'active' ? APPS_ORDER_ACTIVE : complete ? APPS_ORDER_COMPLETE : APPS_ORDER_PREVIEW)
+      : isPreview
+        ? PREVIEW_ORDER
+        : complete
+          ? COMPLETE_ORDER
+          : follow
+            ? ACTIVE_ORDER
+            : ACTIVE_UNFOLLOW_ORDER;
 
   const focus = useFocusScope({
     id: 'navigation',
     priority: 0,
     order,
-    initial: appsOpen
-      ? (phase === 'active' ? 'exit' : complete ? 'ive-arrived' : 'start')
-      : isPreview
-        ? 'start'
-        : complete
-          ? 'ive-arrived'
-          : follow
-            ? 'exit'
-            : 'recenter',
+    initial: mapPickMode
+      ? (pendingPin ? 'pick-confirm' : 'pick-cancel')
+      : appsOpen
+        ? (phase === 'active' ? 'exit' : complete ? 'ive-arrived' : 'start')
+        : isPreview
+          ? 'start'
+          : complete
+            ? 'ive-arrived'
+            : follow
+              ? 'exit'
+              : 'recenter',
     onEnter: (id) => {
       switch (id) {
+        case 'pick-confirm': void confirmMapPin(); return;
+        case 'pick-again': setPendingPin(null); setPickError(null); return;
+        case 'pick-cancel': cancelMapPick(); return;
+        case 'pick-recenter': recenterPick(); return;
         case 'start':
           startNavigation();
           return;
@@ -540,10 +648,13 @@ export default function NavigationScreen() {
   const mapRemaining = finished ? [] : (projection?.remaining ?? []);
   const previewDuration = finished ? (route?.durationSeconds ?? 0) : activeDuration;
   const previewDistance = finished ? (route?.distanceMeters ?? 0) : activeDistance;
+  const routeEnd = route?.coordinates[route.coordinates.length - 1] ?? null;
+  const lastMileGap =
+    routeEnd && destinationPlace ? distanceMeters(routeEnd, destinationPlace.coordinate) : 0;
 
   return (
     <AppShell
-      footer={search ? null : <Dock focus={focus} onAskAi={() => setShowAi((v) => !v)} onMore={() => setAppsOpen((v) => !v)} moreActive={appsOpen} />}
+      footer={search || mapPickMode ? null : <Dock focus={focus} onAskAi={() => setShowAi((v) => !v)} onMore={() => setAppsOpen((v) => !v)} moreActive={appsOpen} />}
     >
       <View style={{ flex: 1, minHeight: 0, flexDirection: 'column', gap: spacing.sm }}>
 
@@ -559,23 +670,155 @@ export default function NavigationScreen() {
           }}
         >
           <MapSurface
-            mode={mapMode}
-            current={mapRider}
-            destination={destinationPlace?.coordinate ?? null}
-            route={route?.coordinates ?? []}
-            traveledRoute={mapTraveled}
-            remainingRoute={mapRemaining}
-            follow={follow && phase === 'active'}
-            heading={mapHeading}
+            mode={mapPickMode ? 'idle' : mapMode}
+            current={mapPickMode ? (current ?? riderPoint) : mapRider}
+            destination={mapPickMode ? null : (destinationPlace?.coordinate ?? null)}
+            pendingPin={mapPickMode ? pendingPin : null}
+            route={mapPickMode ? [] : route?.coordinates ?? []}
+            traveledRoute={mapPickMode ? [] : mapTraveled}
+            remainingRoute={mapPickMode ? [] : mapRemaining}
+            follow={follow && (mapPickMode || phase === 'active')}
+            heading={mapPickMode ? 0 : mapHeading}
             cameraDuration={simulating ? 220 : 900}
             recenterToken={recenterToken}
+            zoom={navCamera.zoom}
+            lookAheadMeters={navCamera.lookAheadMeters}
             arrivedPin={complete}
+            onLongPress={
+              mapPickMode
+                ? (coord) => {
+                    setPendingPin(coord);
+                    setPickError(null);
+                    focus.focus('pick-confirm');
+                  }
+                : undefined
+            }
             onUserGesture={() => {
-              if (phase === 'active') setFollow(false);
+              if (phase === 'active' || mapPickMode) setFollow(false);
             }}
           />
 
-          {isPreview ? (
+          {mapPickMode ? (
+            <View
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                zIndex: 20,
+                justifyContent: 'space-between',
+                padding: spacing.sm,
+                pointerEvents: 'box-none',
+              }}
+            >
+              <View
+                style={{
+                  backgroundColor: colors.surfaceContainerLow,
+                  borderRadius: radius.md,
+                  borderWidth: 1,
+                  borderColor: colors.outlineVariant,
+                  padding: spacing.sm,
+                }}
+              >
+                <Text style={[type.labelLg, { color: colors.onSurface }]}>
+                  {pendingPin ? 'Destination pin selected' : 'Select destination on map'}
+                </Text>
+                <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>
+                  {pendingPin
+                    ? `${pendingPin.latitude.toFixed(5)}, ${pendingPin.longitude.toFixed(5)} — confirm or long press again`
+                    : 'Long press anywhere on the map to drop a pin'}
+                </Text>
+              </View>
+
+              <View style={{ gap: spacing.xs }}>
+                {!!pickError && <Text style={[type.bodySm, { color: colors.error }]}>{pickError}</Text>}
+                <View style={{ flexDirection: 'row', gap: spacing.xs }}>
+                  {pendingPin && (
+                    <Focusable
+                      id="pick-confirm"
+                      focus={focus}
+                      onPress={() => void confirmMapPin()}
+                      accessibilityLabel="Use this destination"
+                      radius={radius.md}
+                      style={{
+                        flex: 2,
+                        minHeight: 48,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: spacing.xs,
+                        backgroundColor: colors.primaryContainer,
+                        borderColor: colors.primary,
+                      }}
+                    >
+                      {snapping && <ActivityIndicator size="small" color={colors.onPrimaryContainer} />}
+                      <Text style={[type.labelLg, { color: colors.onPrimaryContainer }]}>
+                        {snapping ? 'Finding road…' : 'USE THIS DESTINATION'}
+                      </Text>
+                    </Focusable>
+                  )}
+                  {pendingPin && (
+                    <Focusable
+                      id="pick-again"
+                      focus={focus}
+                      onPress={() => { setPendingPin(null); setPickError(null); }}
+                      accessibilityLabel="Pick another point"
+                      radius={radius.md}
+                      style={{
+                        flex: 1,
+                        minHeight: 48,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: colors.surfaceContainerLow,
+                        borderColor: colors.outlineVariant,
+                      }}
+                    >
+                      <Text style={[type.labelSm, { color: colors.onSurface }]}>PICK AGAIN</Text>
+                    </Focusable>
+                  )}
+                  <Focusable
+                    id="pick-cancel"
+                    focus={focus}
+                    onPress={cancelMapPick}
+                    accessibilityLabel="Cancel map destination"
+                    radius={radius.md}
+                    style={{
+                      flex: 1,
+                      minHeight: 48,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: colors.surfaceContainerLow,
+                      borderColor: colors.outlineVariant,
+                    }}
+                  >
+                    <Text style={[type.labelSm, { color: colors.onSurface }]}>CANCEL</Text>
+                  </Focusable>
+                </View>
+              </View>
+
+              <View style={{ position: 'absolute', right: spacing.sm, bottom: 112, zIndex: 21 }}>
+                <Focusable
+                  id="pick-recenter"
+                  focus={focus}
+                  onPress={recenterPick}
+                  accessibilityLabel="Recenter map"
+                  radius={radius.full}
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: radius.full,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: colors.surfaceContainerLow,
+                    borderColor: colors.outlineVariant,
+                  }}
+                >
+                  <MaterialIcons name="my-location" size={22} color={colors.primary} />
+                </Focusable>
+              </View>
+            </View>
+          ) : isPreview ? (
             <>
               <View
                 style={{
@@ -650,6 +893,11 @@ export default function NavigationScreen() {
                 {!finished && coveredDistance > ARRIVAL_METERS && (
                   <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]}>
                     {formatDistance(coveredDistance, units)} covered • {formatDistance(activeDistance, units)} left
+                  </Text>
+                )}
+                {lastMileGap > 5 && (
+                  <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]}>
+                    Route ends at nearest road • {formatDistance(lastMileGap, units)} to pin
                   </Text>
                 )}
               </View>
@@ -963,12 +1211,13 @@ export default function NavigationScreen() {
               onClose={() => setSearch(null)}
               onPick={search === 'origin' ? handlePickOrigin : handlePickDestination}
               onPickCurrentLocation={search === 'origin' ? handlePickCurrentLocation : undefined}
+              onPickOnMap={search === 'destination' ? openMapPick : undefined}
               autoFocus
             />
           )}
         </View>
 
-        {!search && (
+        {!search && !mapPickMode && (
           <View style={{ flexShrink: 0 }}>
             {appsOpen ? (
               <AppsView

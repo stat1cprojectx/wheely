@@ -21,6 +21,7 @@ type Props = {
   mode: MapMode;
   current?: LatLng | null;
   destination?: LatLng | null;
+  pendingPin?: LatLng | null;
   arrivedPin?: boolean;
   route?: LatLng[];
   traveledRoute?: LatLng[];
@@ -29,6 +30,9 @@ type Props = {
   heading?: number | null;
   cameraDuration?: number;
   recenterToken?: number;
+  zoom?: number;
+  lookAheadMeters?: number;
+  onLongPress?: (coordinate: LatLng) => void;
   onUserGesture?: () => void;
 };
 
@@ -76,6 +80,7 @@ export function MapLibreMap({
   mode,
   current = null,
   destination = null,
+  pendingPin = null,
   arrivedPin = false,
   route = [],
   traveledRoute = [],
@@ -84,6 +89,9 @@ export function MapLibreMap({
   heading = 0,
   cameraDuration = 900,
   recenterToken = 0,
+  zoom = NAV_ZOOM,
+  lookAheadMeters = LOOK_AHEAD_METERS,
+  onLongPress,
   onUserGesture,
 }: Props) {
   const { colors, map, mode: themeMode } = useTheme();
@@ -98,6 +106,7 @@ export function MapLibreMap({
     ? [current.longitude, current.latitude]
     : DEFAULT_CENTER;
   const isActive = mode === 'active';
+  const pinCoordinate = pendingPin ?? destination;
   const hasSplitRoute = traveledRoute.length > 1 || remainingRoute.length > 1;
   const visibleRemaining = hasSplitRoute ? remainingRoute : route;
 
@@ -203,15 +212,15 @@ export function MapLibreMap({
   useEffect(() => {
     if (!styleLoaded || mode !== 'active' || !follow || !current) return;
     const bearing = normalizeBearing(heading ?? current.heading ?? 0);
-    const center = offsetCoordinate(current, bearing, LOOK_AHEAD_METERS);
+    const center = offsetCoordinate(current, bearing, lookAheadMeters);
     cameraRef.current?.easeTo({
       center: [center.longitude, center.latitude],
-      zoom: NAV_ZOOM,
+      zoom,
       bearing,
       pitch: NAV_PITCH,
       duration: cameraDuration,
     });
-  }, [cameraDuration, current, follow, heading, mode, recenterToken, styleLoaded]);
+  }, [cameraDuration, current, follow, heading, lookAheadMeters, mode, recenterToken, styleLoaded, zoom]);
 
   return (
     <View style={StyleSheet.absoluteFill}>
@@ -225,6 +234,12 @@ export function MapLibreMap({
         touchPitch={isActive}
         onWillStartLoadingMap={() => setStyleLoaded(false)}
         onDidFinishLoadingMap={() => setStyleLoaded(true)}
+        onLongPress={(event) =>
+          onLongPress?.({
+            longitude: event.nativeEvent.lngLat[0],
+            latitude: event.nativeEvent.lngLat[1],
+          })
+        }
         onRegionIsChanging={(event) => {
           if (event.nativeEvent.userInteraction) onUserGesture?.();
         }}
@@ -308,8 +323,8 @@ export function MapLibreMap({
             />
           </GeoJSONSource>
         )}
-        {destination && arrivedPin && (
-          <Marker id="wheely-destination" lngLat={[destination.longitude, destination.latitude]} anchor="center">
+        {pinCoordinate && arrivedPin && (
+          <Marker id="wheely-destination" lngLat={[pinCoordinate.longitude, pinCoordinate.latitude]} anchor="center">
             <View
               style={{
                 width: 40,
@@ -326,8 +341,8 @@ export function MapLibreMap({
             </View>
           </Marker>
         )}
-        {destination && !arrivedPin && (
-          <Marker id="wheely-destination" lngLat={[destination.longitude, destination.latitude]} anchor="bottom">
+        {pinCoordinate && !arrivedPin && (
+          <Marker id="wheely-destination" lngLat={[pinCoordinate.longitude, pinCoordinate.latitude]} anchor="bottom">
             <MaterialIcons
               name="place"
               size={36}

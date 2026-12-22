@@ -6,6 +6,8 @@ export type PlaceResult = {
   name: string;
   subtitle: string;
   coordinate: LatLng;
+  /** Nearest drivable road point when a raw map pin needs snapping for routing. */
+  routeCoordinate?: LatLng;
 };
 
 export type RouteStep = {
@@ -296,6 +298,51 @@ export async function searchPlaces(
   }
 
   return searchNominatim(trimmed, near, false, signal);
+}
+
+/** Snap a free-form map pin to the nearest point on the OSRM road graph. */
+export async function snapToNearestRoad(point: LatLng): Promise<LatLng> {
+  const params = new URLSearchParams({ number: '1' });
+  const response = await fetch(
+    `${OSRM}/nearest/v1/driving/${point.longitude},${point.latitude}?${params.toString()}`,
+    { headers },
+  );
+  if (!response.ok) throw new Error('No road near that point. Pick closer to a road.');
+  const data = (await response.json()) as {
+    code?: string;
+    waypoints?: Array<{ location?: [number, number] }>;
+  };
+  const location = data.code === 'Ok' ? data.waypoints?.[0]?.location : undefined;
+  if (!location || location.length < 2) {
+    throw new Error('No road near that point. Pick closer to a road.');
+  }
+  return { latitude: location[1], longitude: location[0] };
+}
+
+/** Best-effort place name for a long-pressed map pin; never blocks route creation. */
+export async function reverseGeocodePoint(point: LatLng): Promise<{ name: string; subtitle: string } | null> {
+  const params = new URLSearchParams({
+    format: 'jsonv2',
+    lat: String(point.latitude),
+    lon: String(point.longitude),
+    zoom: '18',
+    addressdetails: '1',
+  });
+  try {
+    const response = await fetch(`${NOMINATIM}/reverse?${params.toString()}`, { headers });
+    if (!response.ok) return null;
+    const data = (await response.json()) as {
+      name?: string;
+      display_name?: string;
+      type?: string;
+    };
+    const parts = data.display_name?.split(',').map((part) => part.trim()).filter(Boolean) ?? [];
+    const name = data.name?.trim() || parts[0];
+    if (!name) return null;
+    return { name, subtitle: parts.slice(1, 4).join(', ') || data.type || 'Selected on map' };
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchRoute(origin: LatLng, destination: PlaceResult): Promise<RoutePlan> {

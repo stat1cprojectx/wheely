@@ -19,6 +19,8 @@ type Props = {
   /** 'origin' turns this into a "where from?" search. */
   mode?: 'destination' | 'origin';
   onPickCurrentLocation?: () => void;
+  /** Opens the interactive centered map to long-press a destination pin. */
+  onPickOnMap?: () => void;
   /** Opens keyboard/focus immediately when launched from a primary search action. */
   autoFocus?: boolean;
 };
@@ -30,6 +32,7 @@ export function DestinationOverlay({
   initialQuery = '',
   mode = 'destination',
   onPickCurrentLocation,
+  onPickOnMap,
   autoFocus = false,
 }: Props) {
   const { colors } = useTheme();
@@ -122,9 +125,11 @@ export function DestinationOverlay({
 
   // Show saved shortcuts only when not actively typing a search.
   const showSaved = query.trim().length === 0;
+  const showPickOnMap = showSaved && !!onPickOnMap;
   const order = [
     'dest-search',
     ...(onPickCurrentLocation ? ['dest-current'] : []),
+    ...(showPickOnMap ? ['dest-pick-map'] : []),
     ...(showSaved ? savedItems.map((i) => i.id) : []),
     ...results.map((r) => `res-${r.id}`),
     'dest-close',
@@ -171,6 +176,12 @@ export function DestinationOverlay({
         inputRef.current?.blur();
         setTextEditing(false);
         onPickCurrentLocation();
+        return;
+      }
+      if (id === 'dest-pick-map' && onPickOnMap) {
+        inputRef.current?.blur();
+        setTextEditing(false);
+        onPickOnMap();
         return;
       }
       const saved = savedItems.find((item) => item.id === id);
@@ -378,6 +389,37 @@ export function DestinationOverlay({
                 <Text style={[type.labelLg, { color: colors.onSurface }]}>Current location</Text>
                 <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
                   Start from where you are
+                </Text>
+              </View>
+            </Focusable>
+          )}
+
+          {showPickOnMap && onPickOnMap && (
+            <Focusable
+              id="dest-pick-map"
+              focus={scope}
+              onPress={() => {
+                inputRef.current?.blur();
+                setTextEditing(false);
+                onPickOnMap();
+              }}
+              accessibilityLabel="Select destination on map"
+              style={{
+                minHeight: 56,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: spacing.sm,
+                paddingHorizontal: spacing.sm,
+                paddingVertical: spacing.sm,
+                backgroundColor: colors.surfaceContainer,
+                borderColor: colors.outlineVariant,
+              }}
+            >
+              <MaterialIcons name="map" size={20} color={colors.error} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[type.labelLg, { color: colors.onSurface }]}>Select destination on map</Text>
+                <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
+                  Long press anywhere, then confirm
                 </Text>
               </View>
             </Focusable>
