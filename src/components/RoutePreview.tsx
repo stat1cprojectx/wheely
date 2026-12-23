@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import type { FocusApi } from '../input/useFocusScope';
 import { formatDistance, formatDuration } from '../services/routing';
 import { useAppStore } from '../store/appStore';
-import { radius, spacing, type, useTheme } from '../theme/tokens';
+import { controlHeight, radius, spacing, type, useTheme } from '../theme/tokens';
 import { Focusable } from './Focusable';
 
 const ARRIVAL_METERS = 15;
@@ -55,8 +55,8 @@ export function RoutePreview({
         style={{
           position: 'absolute',
           top: spacing.sm,
-          left: spacing.sm,
-          right: spacing.sm,
+          left: 0,
+          right: 0,
           zIndex: 10,
           borderRadius: radius.lg,
           backgroundColor: colors.surfaceContainerLow,
@@ -136,7 +136,7 @@ export function RoutePreview({
         {!!notice && <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{notice}</Text>}
       </View>
 
-      <View style={{ position: 'absolute', left: spacing.sm, right: spacing.sm, bottom: spacing.sm, zIndex: 10 }}>
+      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 10 }}>
         <Focusable
           id="start"
           focus={focus}
@@ -144,7 +144,7 @@ export function RoutePreview({
           accessibilityLabel={finished ? 'Search for another destination' : 'Start navigation'}
           radius={radius.lg}
           style={{
-            minHeight: 64,
+            height: controlHeight,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'center',
@@ -154,8 +154,8 @@ export function RoutePreview({
             borderColor: colors.success,
           }}
         >
-          <MaterialIcons name={finished ? 'search' : 'play-arrow'} size={30} color={colors.onSuccess} />
-          <Text style={[type.headlineMd, { color: colors.onSuccess }]}>
+          <MaterialIcons name={finished ? 'search' : 'play-arrow'} size={24} color={colors.onSuccess} />
+          <Text style={[type.titleMd, { color: colors.onSuccess }]}>
             {finished ? 'SEARCH AGAIN' : hasProgress ? 'RESUME' : 'START'}
           </Text>
         </Focusable>

@@ -5,7 +5,7 @@ import type { FocusApi } from '../input/useFocusScope';
 import type { LatLng } from '../services/location';
 import { distanceMeters, identifyMapPlace, isAbortError } from '../services/routing';
 import { PIN_LABEL, savedLabel, type SavedKind } from '../services/savedPlaces';
-import { radius, spacing, type, useTheme } from '../theme/tokens';
+import { controlHeight, radius, spacing, type, useTheme } from '../theme/tokens';
 import { Focusable } from './Focusable';
 
 export function mapPickOrder(pendingPin: LatLng | null) {
@@ -131,7 +131,7 @@ export function MapPickControls({
   };
   const textButton = {
     flex: 1,
-    minHeight: 48,
+    height: controlHeight,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
     backgroundColor: colors.surfaceContainerLow,
@@ -148,7 +148,7 @@ export function MapPickControls({
         bottom: 0,
         zIndex: 20,
         justifyContent: 'space-between',
-        padding: spacing.sm,
+        paddingTop: spacing.sm,
         pointerEvents: 'box-none',
       }}
     >
@@ -209,7 +209,7 @@ export function MapPickControls({
         </View>
       </View>
 
-      <View style={{ position: 'absolute', right: spacing.sm, bottom: 166, zIndex: 21 }}>
+      <View style={{ position: 'absolute', right: 0, bottom: 124, zIndex: 21 }}>
         <Focusable
           id="pick-north"
           focus={focus}
@@ -228,7 +228,7 @@ export function MapPickControls({
         </Focusable>
       </View>
 
-      <View style={{ position: 'absolute', right: spacing.sm, bottom: 112, zIndex: 21 }}>
+      <View style={{ position: 'absolute', right: 0, bottom: 72, zIndex: 21 }}>
         <Focusable
           id="pick-recenter"
           focus={focus}

@@ -5,7 +5,7 @@ import MapView, { Circle, Marker, Polyline, PROVIDER_GOOGLE, type Region } from 
 import { accuracyHaloRadius, angleFromNorth, ROAD_NAME_MIN_ZOOM, routeWidthForZoom } from '../services/camera';
 import type { LatLng } from '../services/location';
 import { offsetCoordinate } from '../services/routing';
-import { useTheme } from '../theme/tokens';
+import { useTheme, logoLift } from '../theme/tokens';
 import { RIDER_PUCK_IMAGE } from './riderPuckImage';
 
 export { GOOGLE_MAPS_KEY, hasGoogleKey } from '../config/maps';
@@ -114,7 +114,7 @@ export function GoogleMapView({
   useEffect(() => {
     if (mode !== 'preview' || route.length < 2) return;
     mapRef.current?.fitToCoordinates(route, {
-      edgePadding: { top: 130, right: 40, bottom: 150, left: 40 },
+      edgePadding: { top: 130 - logoLift, right: 40, bottom: 150 - logoLift, left: 40 },
       animated: true,
     });
   }, [coveredBottom, mapReady, mode, route]);
@@ -124,7 +124,7 @@ export function GoogleMapView({
     const points = [current, destination].filter((p): p is LatLng => !!p);
     if (points.length === 0) return;
     mapRef.current?.fitToCoordinates(points, {
-      edgePadding: { top: 140, right: 48, bottom: 170, left: 48 },
+      edgePadding: { top: 140 - logoLift, right: 48, bottom: 170 - logoLift, left: 48 },
       animated: true,
     });
   }, [coveredBottom, current, destination, mapReady, mode]);
@@ -165,7 +165,8 @@ export function GoogleMapView({
   return (
     <MapView
       onMapReady={() => setMapReady(true)}
-      mapPadding={{ top: 0, right: 0, bottom: coveredBottom, left: 0 }}
+      // Equal top and bottom lift raises the Google logo without moving the centre.
+      mapPadding={{ top: logoLift, right: 0, bottom: coveredBottom + logoLift, left: 0 }}
       ref={mapRef}
       provider={PROVIDER_GOOGLE}
       style={{ flex: 1 }}

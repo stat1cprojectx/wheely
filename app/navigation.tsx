@@ -38,7 +38,7 @@ import { createRouteSampler, SIMULATION_SPEED_MPS } from '../src/services/simula
 import { useAppStore } from '../src/store/appStore';
 import { consumeCallBack, isCallLive, useCallStore } from '../src/store/callStore';
 import { useNavigationStore } from '../src/store/navigationStore';
-import { radius, spacing, type, useTheme } from '../src/theme/tokens';
+import { controlHeight, radius, spacing, type, useTheme } from '../src/theme/tokens';
 
 type Phase = 'preview' | 'active' | 'complete';
 type SearchKind = 'origin' | 'destination';
@@ -931,8 +931,7 @@ export default function NavigationScreen() {
   );
 
   const controlBottom = follow ? 150 : 180;
-  // The info bar is one line taller while a route notice is shown.
-  const recenterBottom = routeNotice(route) ? 104 : 84;
+  const recenterBottom = controlHeight + spacing.lg;
   const mapMode = phase === 'active' ? 'active' : complete ? 'complete' : isPreview ? 'preview' : 'idle';
   const mapTraveled = finished ? (route?.coordinates ?? []) : (projection?.traveled ?? []);
   const mapRemaining = finished ? [] : (projection?.remaining ?? []);
@@ -1035,8 +1034,8 @@ export default function NavigationScreen() {
                 style={{
                   position: 'absolute',
                   top: spacing.sm,
-                  left: spacing.sm,
-                  right: spacing.sm,
+                  left: 0,
+                  right: 0,
                   zIndex: 10,
                   borderRadius: radius.lg,
                   backgroundColor: colors.surfaceContainerLow,
@@ -1061,7 +1060,7 @@ export default function NavigationScreen() {
                 {!!notice && <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>{notice}</Text>}
               </View>
 
-              <View style={{ position: 'absolute', left: spacing.sm, right: spacing.sm, bottom: spacing.sm, zIndex: 10, flexDirection: 'row', gap: spacing.sm }}>
+              <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 10, flexDirection: 'row', gap: spacing.sm }}>
                 <Focusable
                   id="ive-arrived"
                   focus={focus}
@@ -1070,7 +1069,7 @@ export default function NavigationScreen() {
                   radius={radius.lg}
                   style={{
                     flex: 1,
-                    minHeight: 64,
+                    height: controlHeight,
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -1091,7 +1090,7 @@ export default function NavigationScreen() {
                   radius={radius.lg}
                   style={{
                     flex: 1,
-                    minHeight: 64,
+                    height: controlHeight,
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -1112,8 +1111,8 @@ export default function NavigationScreen() {
                 style={{
                   position: 'absolute',
                   top: spacing.sm,
-                  left: spacing.sm,
-                  right: spacing.sm,
+                  left: 0,
+                  right: 0,
                   zIndex: 10,
                   gap: spacing.xs,
                 }}
@@ -1192,7 +1191,7 @@ export default function NavigationScreen() {
               <View
                 style={{
                   position: 'absolute',
-                  right: spacing.sm,
+                  right: 0,
                   bottom: controlBottom,
                   zIndex: 10,
                   gap: spacing.xs,
@@ -1220,8 +1219,8 @@ export default function NavigationScreen() {
                 <View
                   style={{
                     position: 'absolute',
-                    left: spacing.sm,
-                    right: spacing.sm,
+                    left: 0,
+                    right: 0,
                     bottom: recenterBottom,
                     zIndex: 12,
                     alignItems: 'center',
@@ -1255,9 +1254,9 @@ export default function NavigationScreen() {
               <View
                 style={{
                   position: 'absolute',
-                  left: spacing.sm,
-                  right: spacing.sm,
-                  bottom: spacing.sm,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
                   zIndex: 11,
                 }}
               >
@@ -1266,25 +1265,27 @@ export default function NavigationScreen() {
                     style={{
                       flex: 1,
                       minWidth: 0,
+                      height: controlHeight,
                       borderRadius: radius.lg,
                       backgroundColor: colors.surfaceContainerLow,
                       borderWidth: 1,
                       borderColor: colors.outlineVariant,
                       paddingHorizontal: spacing.md,
-                      paddingVertical: spacing.xs,
                       justifyContent: 'center',
                       gap: 2,
                     }}
                   >
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
                       <Text
+                        maxFontSizeMultiplier={1}
                         style={[type.monoSml, { color: colors.secondary, flexShrink: 1 }]}
                         numberOfLines={1}
                       >
                         {loading ? '...' : formatEta(activeDuration)}
                       </Text>
-                      <Text style={{ color: colors.outline }}>•</Text>
+                      <Text maxFontSizeMultiplier={1} style={{ color: colors.outline }}>•</Text>
                       <Text
+                        maxFontSizeMultiplier={1}
                         style={[type.monoSml, { color: colors.onSurface, flexShrink: 1 }]}
                         numberOfLines={1}
                       >
@@ -1293,20 +1294,23 @@ export default function NavigationScreen() {
                     </View>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
                       <Text
+                        maxFontSizeMultiplier={1}
                         style={[type.monoSml, { color: colors.onSurfaceVariant, flexShrink: 1 }]}
                         numberOfLines={1}
                       >
                         {formatDistance(activeDistance, units)} left
                       </Text>
-                      <Text style={{ color: colors.outline }}>•</Text>
+                      <Text maxFontSizeMultiplier={1} style={{ color: colors.outline }}>•</Text>
                       <Text
+                        maxFontSizeMultiplier={1}
                         style={[type.monoSml, { color: colors.onSurfaceVariant, flexShrink: 1 }]}
                         numberOfLines={1}
                       >
                         {formatDistance(coveredDistance, units)} done
                       </Text>
-                      <Text style={{ color: colors.outline }}>•</Text>
+                      <Text maxFontSizeMultiplier={1} style={{ color: colors.outline }}>•</Text>
                       <Text
+                        maxFontSizeMultiplier={1}
                         style={[type.monoSml, { color: colors.onSurface, flexShrink: 1 }]}
                         numberOfLines={1}
                       >
@@ -1314,7 +1318,11 @@ export default function NavigationScreen() {
                       </Text>
                     </View>
                     {!!notice && (
-                      <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
+                      <Text
+                        maxFontSizeMultiplier={1}
+                        style={[type.bodySm, { color: colors.onSurfaceVariant }]}
+                        numberOfLines={1}
+                      >
                         {notice}
                       </Text>
                     )}
@@ -1327,8 +1335,8 @@ export default function NavigationScreen() {
                     accessibilityLabel="Exit navigation"
                     radius={radius.lg}
                     style={{
-                      width: 64,
-                      height: 64,
+                      width: controlHeight,
+                      height: controlHeight,
                       borderRadius: radius.lg,
                       backgroundColor: colors.error,
                       borderColor: colors.error,
@@ -1336,7 +1344,7 @@ export default function NavigationScreen() {
                       justifyContent: 'center',
                     }}
                   >
-                    <MaterialIcons name="close" size={34} color={colors.onError} />
+                    <MaterialIcons name="close" size={30} color={colors.onError} />
                   </Focusable>
                 </View>
               </View>
@@ -1347,7 +1355,7 @@ export default function NavigationScreen() {
                   style={{
                     position: 'absolute',
                     top: showRerouteCard ? 240 : 96,
-                    left: spacing.sm,
+                    left: 0,
                     zIndex: 10,
                     borderRadius: radius.full,
                     backgroundColor: colors.secondaryContainer,
@@ -1366,8 +1374,8 @@ export default function NavigationScreen() {
               style={{
                 position: 'absolute',
                 top: isPreview ? 188 : showRerouteCard ? 240 : 96,
-                left: spacing.sm,
-                right: spacing.sm,
+                left: 0,
+                right: 0,
                 zIndex: 11,
                 borderRadius: radius.md,
                 backgroundColor: colors.errorContainer,

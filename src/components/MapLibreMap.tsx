@@ -14,7 +14,7 @@ import { StyleSheet, View } from 'react-native';
 import { accuracyHaloRadius, angleFromNorth } from '../services/camera';
 import type { LatLng } from '../services/location';
 import { offsetCoordinate } from '../services/routing';
-import { useTheme } from '../theme/tokens';
+import { useTheme, logoLift } from '../theme/tokens';
 import { RiderPuck } from './RiderPuck';
 
 export type MapMode = 'idle' | 'preview' | 'active' | 'complete';
@@ -254,7 +254,7 @@ export function MapLibreMap({
         mapStyle={styleUrl}
         style={StyleSheet.absoluteFill}
         compass={false}
-        attributionPosition={{ bottom: coveredBottom + 4, left: 4 }}
+        attributionPosition={{ bottom: coveredBottom + logoLift, left: 4 }}
         tintColor={colors.onSurfaceVariant}
         touchRotate={isActive || allowRotation}
         touchPitch={isActive}

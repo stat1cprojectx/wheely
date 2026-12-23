@@ -31,7 +31,10 @@ export function Dock({ focus, onMore }: Props) {
       }}
     >
       <MaterialIcons name="more-horiz" size={30} color={colors.onSurface} />
-      <Text style={[type.titleLg, { color: colors.onSurface }]}>More</Text>
+      {/* Spare width: Android can measure the label too narrow and clip the last letter. */}
+      <Text numberOfLines={1} style={[type.titleLg, { minWidth: 72, textAlign: 'center', color: colors.onSurface }]}>
+        More
+      </Text>
     </Focusable>
   );
 }

@@ -5,7 +5,7 @@ import MapView, { Circle, Marker, Polyline, UrlTile, type Region } from 'react-n
 import { accuracyHaloRadius, angleFromNorth } from '../services/camera';
 import type { LatLng } from '../services/location';
 import { offsetCoordinate } from '../services/routing';
-import { useTheme } from '../theme/tokens';
+import { useTheme, logoLift } from '../theme/tokens';
 import { RIDER_PUCK_IMAGE } from './riderPuckImage';
 
 export type MapMode = 'idle' | 'preview' | 'active' | 'complete';
@@ -254,7 +254,7 @@ export function RealMap({
           />
         )}
       </MapView>
-      <View pointerEvents="none" style={{ position: 'absolute', left: 4, bottom: coveredBottom + 2, zIndex: 2 }}>
+      <View pointerEvents="none" style={{ position: 'absolute', left: 4, bottom: coveredBottom + logoLift, zIndex: 2 }}>
         <Text style={{ color: colors.onSurfaceVariant, fontSize: 8, opacity: 0.55 }}>
           © OpenStreetMap contributors
         </Text>

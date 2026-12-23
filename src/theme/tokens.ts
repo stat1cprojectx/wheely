@@ -123,6 +123,11 @@ export const spacing = {
   page: 12,
 } as const;
 
+/** Height of the buttons along the bottom of a map (start, ride bar, arrived, map pick). */
+export const controlHeight = 56;
+/** Lifts map logos and attribution above those buttons. */
+export const logoLift = controlHeight + spacing.xs;
+
 export const radius = {
   sm: 8,
   md: 12,
