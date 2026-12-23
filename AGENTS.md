@@ -80,6 +80,7 @@ Short handoff for Wheely.
 - Rider-confirmed on the dev build (RoadSync run once, then turned off): bike buttons drive screens, preview, START, Back, Enter and voice search. Status text did not stay on "Listening" (cause unknown; a press now sets it).
 - Rider-confirmed: the screen stays on whenever Wheely is in the foreground (`useKeepAwake` in `app/_layout.tsx`; a dashboard replacement, rider's choice). Road tests use the standalone `preview` profile (JS bundled, no Codespace needed; JS changes need a new build).
 - Awaiting device check: START from a chosen origin, IGNORE while off-route (needs a real off-route ride).
+- Release builds crashed on launch with R8 on (`Failed to create an instance of class androidx.work.impl.WorkDatabase`). Keep `enableMinifyInReleaseBuilds: false` (`expo-build-properties` in `app.json`, which also limits builds to `arm64-v8a`). Rider confirmed the fixed `preview` build opens; parked checks and the ride test are in progress. Dev builds are not shrunk, so they don't show this kind of crash.
 - Next: outdoor ride test on the `preview` build (buttons while moving, road snapping, turn banner, FOLLOW / IGNORE, audio through headset), then stage 2 (Wheely sets up the bike buttons itself).
 - Dev-build items not yet tested: BLE HID keyboard remotes, Bluetooth mic routing.
 - Validate road snapping, flat-arrow pitch, traveled-route graying, pause/resume, recenter/north-lock, off-route FOLLOW/IGNORE, and the arrived → search → back loop with desk compass + Simulate Ride; true GPS course/road alignment needs an outdoor ride test.
