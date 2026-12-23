@@ -1,14 +1,13 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
-import { AiOverlay } from '../src/components/AiOverlay';
 import { AppShell } from '../src/components/AppShell';
 import { Dock } from '../src/components/Dock';
 import { MediaCard } from '../src/components/MediaCard';
 import { QuickActions } from '../src/components/QuickActions';
 import { useFocusScope } from '../src/input/useFocusScope';
 import { useAppStore } from '../src/store/appStore';
-import { spacing, useTheme } from '../src/theme/tokens';
+import { spacing } from '../src/theme/tokens';
 
 const TRACKS = [
   { title: 'Everything In Its Right Place', artist: 'Radiohead • Kid A' },
@@ -20,12 +19,12 @@ const ORDER = ['where-to', 'home', 'work', 'call', 'prev', 'play', 'next', 'more
 
 export default function LandingScreen() {
   const router = useRouter();
-  const { colors } = useTheme();
   const homePlace = useAppStore((s) => s.homePlace);
   const workPlace = useAppStore((s) => s.workPlace);
   const setDestination = useAppStore((s) => s.setDestination);
-  const [showCall, setShowCall] = useState(false);
-  const [playing, setPlaying] = useState(true);
+  const playing = useAppStore((s) => s.mediaPlaying);
+  const toggleMedia = useAppStore((s) => s.toggleMedia);
+  const lastContact = useAppStore((s) => s.lastContact);
   const [trackIndex, setTrackIndex] = useState(0);
   const prevTrack = () => setTrackIndex((i) => (i - 1 + TRACKS.length) % TRACKS.length);
   const nextTrack = () => setTrackIndex((i) => (i + 1) % TRACKS.length);
@@ -33,7 +32,6 @@ export default function LandingScreen() {
   // All destination search, map picking, preview, and riding live on
   // /navigation; landing stays a clean stacked menu of shortcuts, media, and dock.
   const openSearch = (initialQuery?: string, saveAs?: 'home' | 'work') => {
-    setShowCall(false);
     router.push({
       pathname: '/navigation',
       params: {
@@ -54,7 +52,6 @@ export default function LandingScreen() {
       latitude: place.latitude,
       longitude: place.longitude,
     });
-    setShowCall(false);
     router.push({
       pathname: '/navigation',
       params: {
@@ -66,11 +63,8 @@ export default function LandingScreen() {
     });
   };
 
-  const openMore = () => {
-    // Close the call first: its higher-priority focus scope would steal More's buttons.
-    setShowCall(false);
-    router.push('/more');
-  };
+  const openMore = () => router.push('/more');
+  const openContacts = () => router.push('/contacts');
 
   const focus = useFocusScope({
     id: 'landing',
@@ -82,20 +76,14 @@ export default function LandingScreen() {
         case 'where-to': openSearch(); return;
         case 'home': startSaved('home'); return;
         case 'work': startSaved('work'); return;
-        case 'call': setShowCall(true); return;
+        case 'call': openContacts(); return;
         case 'prev': prevTrack(); return;
-        case 'play': setPlaying((v) => !v); return;
+        case 'play': toggleMedia(); return;
         case 'next': nextTrack(); return;
         case 'more': openMore(); return;
       }
     },
-    onBack: () => {
-      if (showCall) {
-        setShowCall(false);
-        return true;
-      }
-      return true;
-    },
+    onBack: () => true,
   });
 
   return (
@@ -108,7 +96,8 @@ export default function LandingScreen() {
           onWhereTo={() => openSearch()}
           onHome={() => startSaved('home')}
           onWork={() => startSaved('work')}
-          onCall={() => setShowCall(true)}
+          onCall={openContacts}
+          callSubtitle={lastContact?.name}
           homeSubtitle={homePlace ? (homePlace.subtitle ?? homePlace.name) : 'Set Home'}
           workSubtitle={workPlace ? (workPlace.subtitle ?? workPlace.name) : 'Set Work'}
         />
@@ -119,36 +108,12 @@ export default function LandingScreen() {
             focus={focus}
             playing={playing}
             track={TRACKS[trackIndex]}
-            onTogglePlay={() => setPlaying((v) => !v)}
+            onTogglePlay={toggleMedia}
             onPrevious={prevTrack}
             onNext={nextTrack}
           />
         </View>
 
-        {showCall && (
-          <View
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              zIndex: 20,
-              pointerEvents: 'box-none',
-            }}
-          >
-            <AiOverlay
-              scopeId="call-overlay"
-              closeId="call-end"
-              closeLabel="End call"
-              title="Calling Alex…"
-              prompt="Intercom • Hands-free"
-              icon="call"
-              accent={colors.success}
-              onClose={() => setShowCall(false)}
-            />
-          </View>
-        )}
       </View>
     </AppShell>
   );

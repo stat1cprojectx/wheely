@@ -47,6 +47,7 @@ export default function RootLayout() {
             <Stack.Screen name="index" />
             <Stack.Screen name="navigation" />
             <Stack.Screen name="more" />
+            <Stack.Screen name="contacts" />
             <Stack.Screen name="settings" />
             <Stack.Screen name="controller" />
           </Stack>

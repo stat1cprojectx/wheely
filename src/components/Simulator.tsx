@@ -2,6 +2,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Pressable, Text, View } from 'react-native';
 import { useController } from '../input/ControllerProvider';
 import { useAppStore } from '../store/appStore';
+import { useCallStore } from '../store/callStore';
 import { radius, spacing, type, useTheme } from '../theme/tokens';
 import type { ButtonEvent } from '../input/types';
 
@@ -18,6 +19,14 @@ export function Simulator() {
   const setShow = useAppStore((s) => s.setShowSimulator);
   const { dispatch } = useController();
   const { colors } = useTheme();
+  const callStatus = useCallStore((s) => s.status);
+  const onCall = callStatus === 'incoming' || callStatus === 'active';
+
+  // Stands in for a real call, which Expo Go cannot detect.
+  const toggleCall = () => {
+    if (onCall) useCallStore.getState().end();
+    else useCallStore.getState().ring('Test caller', '+91 00000 00000');
+  };
 
   if (!show) return null;
 
@@ -67,6 +76,20 @@ export function Simulator() {
           </Pressable>
         ))}
       </View>
+      <Pressable
+        onPress={toggleCall}
+        style={{
+          minHeight: 36,
+          borderRadius: radius.md,
+          backgroundColor: colors.surfaceContainerLow,
+          borderWidth: 1,
+          borderColor: colors.outlineVariant,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Text style={[type.labelSm, { color: colors.primary }]}>{onCall ? 'END TEST CALL' : 'TEST INCOMING CALL'}</Text>
+      </Pressable>
     </View>
   );
 }

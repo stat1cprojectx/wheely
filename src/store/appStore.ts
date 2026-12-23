@@ -14,7 +14,22 @@ export type SavedPlace = {
   longitude: number;
 };
 
+export type Contact = { name: string; number: string };
+export type Favourite = Contact & { id: string };
+export const MAX_FAVOURITES = 5;
+
 type AppState = {
+  favourites: Favourite[];
+  /** Last person called from Wheely. */
+  lastContact: Contact | null;
+  /** Shared by the home and navigation media cards; not saved. */
+  mediaPlaying: boolean;
+  addFavourite: (contact: Contact) => void;
+  replaceFavourite: (id: string, contact: Contact) => void;
+  removeFavourite: (id: string) => void;
+  setLastContact: (contact: Contact) => void;
+  setMediaPlaying: (playing: boolean) => void;
+  toggleMedia: () => void;
   theme: ThemeMode;
   volume: number;
   voiceWake: boolean;
@@ -65,6 +80,21 @@ export const useAppStore = create<AppState>()(
       workPlace: null,
       lastKey: null,
       textEditing: false,
+      favourites: [],
+      lastContact: null,
+      mediaPlaying: true,
+      addFavourite: ({ name, number }) =>
+        set((s) =>
+          s.favourites.length >= MAX_FAVOURITES
+            ? s
+            : { favourites: [...s.favourites, { id: String(Date.now()), name, number }] },
+        ),
+      replaceFavourite: (id, { name, number }) =>
+        set((s) => ({ favourites: s.favourites.map((f) => (f.id === id ? { id, name, number } : f)) })),
+      removeFavourite: (id) => set((s) => ({ favourites: s.favourites.filter((f) => f.id !== id) })),
+      setLastContact: (lastContact) => set({ lastContact }),
+      setMediaPlaying: (mediaPlaying) => set({ mediaPlaying }),
+      toggleMedia: () => set((s) => ({ mediaPlaying: !s.mediaPlaying })),
       setTheme: (theme) => set({ theme }),
       toggleTheme: () => set((s) => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),
       setVolume: (value) => set({ volume: Math.min(100, Math.max(0, value)) }),
@@ -101,6 +131,8 @@ export const useAppStore = create<AppState>()(
         showSimulator: s.showSimulator,
         homePlace: s.homePlace,
         workPlace: s.workPlace,
+        favourites: s.favourites,
+        lastContact: s.lastContact,
       }),
     },
   ),

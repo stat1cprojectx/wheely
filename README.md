@@ -11,6 +11,7 @@ The whole UI is controllable with the four bike buttons: **Up, Down, Enter, Back
 | `/` | Landing dashboard — heading-aware live-location map, Where to? / Home / Work / Call, recent media, More button |
 | `/navigation` | Route preview (full route + START) then active turn-by-turn — pitched/rotated camera, turn banner, ETA / distance / speed, EXIT |
 | `/more` | Phone, Update Home, Update Work, Settings |
+| `/contacts` | Recent Contacts — last called, up to 5 favourites, find a phone contact |
 | `/settings` | Theme, Helmet Audio, Voice Wake Word, Visor Contrast, Units, Controller |
 | `/controller` | HID listening status, last key received, on-screen test pad, key map |
 
@@ -56,7 +57,7 @@ If your remote sends something different (e.g. `KeyW` / `KeyS`), add the key to 
 - `Up` / `Down` move through that screen's order and wrap around.
 - `Enter` runs the action for the currently highlighted item.
 - `Back` is consumed by the topmost scope (overlays close first, otherwise the screen navigates back).
-- Overlays register at priority `10`, so destination search and the call card take over the buttons while open.
+- Overlays register at priority `10`, so destination search and the contact picker take over the buttons while open.
 - In destination search, `Enter` on the empty search field focuses it for touch/keyboard typing, then submits the first result once a query exists. `Home` and `Work` can be saved once and used without typing.
 - Opening destination search takes over the whole screen: the search field, close button, Home/Work shortcuts (while the query is empty), and search results are the only visible controls. The landing quick actions, recent media card and More button are all unmounted, and the landing focus order is emptied so bike buttons only address search. Home/Work give way to result rows while typing.
 - On the route preview, `Enter` on **START** begins active navigation; on the active screen, **EXIT** stops it and **RECENTER** appears whenever a pan/pinch breaks follow mode.
@@ -113,7 +114,7 @@ By default the app draws the keyless OpenFreeMap map described above. The Google
 ## Things that are intentionally placeholders
 
 - Voice guidance is a UI toggle only; there are no spoken turn prompts yet.
-- Media track, weather, contacts, and calls are static/UI-only states.
+- Media track, weather, and real call detection (incoming calls are simulated) are static/UI-only states.
 - Prev/next track controls are visual placeholders; play/pause toggles local state.
 - Light mode is implemented for every screen, including both map surfaces.
 

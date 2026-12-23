@@ -12,6 +12,7 @@ type Props = {
   onCall: () => void;
   homeSubtitle?: string;
   workSubtitle?: string;
+  callSubtitle?: string;
 };
 
 type Shortcut = {
@@ -34,6 +35,7 @@ export function QuickActions({
   onCall,
   homeSubtitle = 'Set Home',
   workSubtitle = 'Set Work',
+  callSubtitle = 'Favourites & phone contacts',
 }: Props) {
   const { colors } = useTheme();
 
@@ -70,7 +72,7 @@ export function QuickActions({
     {
       id: 'call',
       label: 'Recent Contacts',
-      subtitle: 'Alex • 12 min ago',
+      subtitle: callSubtitle,
       icon: 'call',
       iconColor: colors.success,
       tileColor: colors.surfaceContainerHigh,
