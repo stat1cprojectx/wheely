@@ -128,6 +128,9 @@ export const controlHeight = 56;
 /** Lifts map logos and attribution above those buttons. */
 export const logoLift = controlHeight + spacing.xs;
 
+/** Height of the media card on map screens, and of the call card that replaces it. */
+export const mediaCardHeight = 112;
+
 export const radius = {
   sm: 8,
   md: 12,

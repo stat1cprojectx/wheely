@@ -24,7 +24,6 @@ import {
   fetchRoute,
   formatDistance,
   formatDuration,
-  formatEta,
   formatSpeed,
   isAbortError,
   projectRoute,
@@ -43,12 +42,12 @@ import { controlHeight, radius, spacing, type, useTheme } from '../src/theme/tok
 type Phase = 'preview' | 'active' | 'complete';
 type SearchKind = 'origin' | 'destination';
 
-const PREVIEW_ORDER = ['change-origin', 'change-destination', 'start', 'play', 'more'];
+const PREVIEW_ORDER = ['change-origin', 'change-destination', 'start', 'prev', 'play', 'next', 'more'];
 const ACTIVE_ORDER = ['exit', 'voice', 'simulate', 'prev', 'play', 'next', 'more'];
 const ACTIVE_UNFOLLOW_ORDER = ['recenter', 'exit', 'voice', 'simulate', 'prev', 'play', 'next', 'more'];
 const ACTIVE_REROUTE_ORDER = ['reroute-follow', 'reroute-ignore', ...ACTIVE_ORDER];
 const ACTIVE_UNFOLLOW_REROUTE_ORDER = ['reroute-follow', 'reroute-ignore', ...ACTIVE_UNFOLLOW_ORDER];
-const COMPLETE_ORDER = ['ive-arrived', 'search-again', 'more'];
+const COMPLETE_ORDER = ['ive-arrived', 'search-again', 'prev', 'play', 'next', 'more'];
 
 const SIM_TICK_MS = 120;
 const TURN_ADVANCE_METERS = 30;
@@ -136,6 +135,7 @@ export default function NavigationScreen() {
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const playing = useAppStore((s) => s.mediaPlaying);
   const toggleMedia = useAppStore((s) => s.toggleMedia);
+  const mediaStarted = useAppStore((s) => s.mediaStarted);
   const callStatus = useCallStore((s) => s.status);
   const [voiceOn, setVoiceOn] = useState(true);
   const isPreview = phase === 'preview';
@@ -806,13 +806,13 @@ export default function NavigationScreen() {
   const showRerouteActions =
     phase === 'active' && !simulating && !!offRouteSuggested && !rerouteDismissed;
   // On the ride screens the buttons stay on the call until it ends.
-  const order = showCall
+  const screenOrder = showCall
     ? ['call-hangup']
     : mapPickMode
       ? mapPickOrder(pendingPin)
         : isPreview
           ? isCallLive(callStatus)
-            ? PREVIEW_ORDER.map((id) => (id === 'play' ? 'call-hangup' : id))
+            ? PREVIEW_ORDER.filter((id) => id !== 'prev' && id !== 'next').map((id) => (id === 'play' ? 'call-hangup' : id))
             : PREVIEW_ORDER
         : complete
           ? COMPLETE_ORDER
@@ -821,6 +821,8 @@ export default function NavigationScreen() {
             : follow
               ? ACTIVE_ORDER
               : ACTIVE_UNFOLLOW_ORDER;
+  // PLAY SONGS is a single stop until the media card replaces it.
+  const order = mediaStarted ? screenOrder : screenOrder.filter((id) => id !== 'prev' && id !== 'next');
 
   const openMore = () => router.push('/more');
 
@@ -931,7 +933,8 @@ export default function NavigationScreen() {
   );
 
   const controlBottom = follow ? 150 : 180;
-  const recenterBottom = controlHeight + spacing.lg;
+  // Clears the route caption that sits above the info bar.
+  const recenterBottom = controlHeight + spacing.xl + spacing.sm;
   const mapMode = phase === 'active' ? 'active' : complete ? 'complete' : isPreview ? 'preview' : 'idle';
   const mapTraveled = finished ? (route?.coordinates ?? []) : (projection?.traveled ?? []);
   const mapRemaining = finished ? [] : (projection?.remaining ?? []);
@@ -1260,6 +1263,29 @@ export default function NavigationScreen() {
                   zIndex: 11,
                 }}
               >
+                {/* Right-aligned so it stays clear of the Google logo. */}
+                {!!notice && (
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      alignSelf: 'flex-end',
+                      maxWidth: '76%',
+                      marginBottom: spacing.xs,
+                      paddingHorizontal: spacing.sm,
+                      paddingVertical: 2,
+                      borderRadius: radius.sm,
+                      backgroundColor: colors.surfaceContainerLow,
+                    }}
+                  >
+                    <Text
+                      maxFontSizeMultiplier={1}
+                      style={[type.bodySm, { color: colors.onSurfaceVariant }]}
+                      numberOfLines={1}
+                    >
+                      {notice}
+                    </Text>
+                  </View>
+                )}
                 <View style={{ flexDirection: 'row', alignItems: 'stretch', gap: spacing.sm }}>
                   <View
                     style={{
@@ -1271,61 +1297,23 @@ export default function NavigationScreen() {
                       borderWidth: 1,
                       borderColor: colors.outlineVariant,
                       paddingHorizontal: spacing.md,
-                      justifyContent: 'center',
-                      gap: 2,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: spacing.xs,
                     }}
                   >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-                      <Text
-                        maxFontSizeMultiplier={1}
-                        style={[type.monoSml, { color: colors.secondary, flexShrink: 1 }]}
-                        numberOfLines={1}
-                      >
-                        {loading ? '...' : formatEta(activeDuration)}
-                      </Text>
-                      <Text maxFontSizeMultiplier={1} style={{ color: colors.outline }}>•</Text>
-                      <Text
-                        maxFontSizeMultiplier={1}
-                        style={[type.monoSml, { color: colors.onSurface, flexShrink: 1 }]}
-                        numberOfLines={1}
-                      >
-                        {loading ? '...' : formatDuration(activeDuration)}
-                      </Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-                      <Text
-                        maxFontSizeMultiplier={1}
-                        style={[type.monoSml, { color: colors.onSurfaceVariant, flexShrink: 1 }]}
-                        numberOfLines={1}
-                      >
-                        {formatDistance(activeDistance, units)} left
-                      </Text>
-                      <Text maxFontSizeMultiplier={1} style={{ color: colors.outline }}>•</Text>
-                      <Text
-                        maxFontSizeMultiplier={1}
-                        style={[type.monoSml, { color: colors.onSurfaceVariant, flexShrink: 1 }]}
-                        numberOfLines={1}
-                      >
-                        {formatDistance(coveredDistance, units)} done
-                      </Text>
-                      <Text maxFontSizeMultiplier={1} style={{ color: colors.outline }}>•</Text>
-                      <Text
-                        maxFontSizeMultiplier={1}
-                        style={[type.monoSml, { color: colors.onSurface, flexShrink: 1 }]}
-                        numberOfLines={1}
-                      >
-                        {speed} {units === 'US' ? 'MPH' : 'KM/H'}
-                      </Text>
-                    </View>
-                    {!!notice && (
-                      <Text
-                        maxFontSizeMultiplier={1}
-                        style={[type.bodySm, { color: colors.onSurfaceVariant }]}
-                        numberOfLines={1}
-                      >
-                        {notice}
-                      </Text>
-                    )}
+                    <Text maxFontSizeMultiplier={1} style={[type.monoMd, { color: colors.secondary, flexShrink: 1 }]} numberOfLines={1}>
+                      {loading ? '...' : formatDuration(activeDuration)}
+                    </Text>
+                    <Text maxFontSizeMultiplier={1} style={{ color: colors.outline }}>•</Text>
+                    <Text maxFontSizeMultiplier={1} style={[type.monoMd, { color: colors.onSurface, flexShrink: 1 }]} numberOfLines={1}>
+                      {formatDistance(activeDistance, units)}
+                    </Text>
+                    <Text maxFontSizeMultiplier={1} style={{ color: colors.outline }}>•</Text>
+                    <Text maxFontSizeMultiplier={1} style={[type.monoMd, { color: colors.onSurface, flexShrink: 1 }]} numberOfLines={1}>
+                      {speed} {units === 'US' ? 'MPH' : 'KM/H'}
+                    </Text>
                   </View>
 
                   <Focusable
@@ -1432,11 +1420,11 @@ export default function NavigationScreen() {
           <View style={{ flexShrink: 0 }}>
             <CallSection
               status={callStatus}
-              renderCall={(view) => <CallCard view={view} />}
+              washRadius={radius.xl}
+              renderCall={(view) => <CallCard view={view} inMediaSlot />}
               media={
                 <MediaCard
                   focus={focus}
-                  variant={phase === 'active' ? 'active' : 'compact'}
                   playing={playing}
                   onTogglePlay={toggleMedia}
                 />

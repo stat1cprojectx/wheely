@@ -24,6 +24,8 @@ type AppState = {
   lastContact: Contact | null;
   /** Shared by the home and navigation media cards; not saved. */
   mediaPlaying: boolean;
+  /** Music has been started this session; until then map screens only offer PLAY SONGS. */
+  mediaStarted: boolean;
   addFavourite: (contact: Contact) => void;
   replaceFavourite: (id: string, contact: Contact) => void;
   removeFavourite: (id: string) => void;
@@ -82,7 +84,8 @@ export const useAppStore = create<AppState>()(
       textEditing: false,
       favourites: [],
       lastContact: null,
-      mediaPlaying: true,
+      mediaPlaying: false,
+      mediaStarted: false,
       addFavourite: ({ name, number }) =>
         set((s) =>
           s.favourites.length >= MAX_FAVOURITES
@@ -93,8 +96,8 @@ export const useAppStore = create<AppState>()(
         set((s) => ({ favourites: s.favourites.map((f) => (f.id === id ? { id, name, number } : f)) })),
       removeFavourite: (id) => set((s) => ({ favourites: s.favourites.filter((f) => f.id !== id) })),
       setLastContact: (lastContact) => set({ lastContact }),
-      setMediaPlaying: (mediaPlaying) => set({ mediaPlaying }),
-      toggleMedia: () => set((s) => ({ mediaPlaying: !s.mediaPlaying })),
+      setMediaPlaying: (mediaPlaying) => set((s) => ({ mediaPlaying, mediaStarted: s.mediaStarted || mediaPlaying })),
+      toggleMedia: () => set((s) => ({ mediaPlaying: !s.mediaPlaying, mediaStarted: true })),
       setTheme: (theme) => set({ theme }),
       toggleTheme: () => set((s) => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),
       setVolume: (value) => set({ volume: Math.min(100, Math.max(0, value)) }),

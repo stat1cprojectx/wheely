@@ -2,12 +2,13 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import type { FocusApi } from '../input/useFocusScope';
-import { radius, spacing, type, useTheme } from '../theme/tokens';
+import { useAppStore } from '../store/appStore';
+import { controlHeight, mediaCardHeight, radius, spacing, type, useTheme } from '../theme/tokens';
 import { Focusable } from './Focusable';
 
 type Props = {
   focus: FocusApi;
-  variant?: 'compact' | 'full' | 'active';
+  variant?: 'card' | 'full';
   playing: boolean;
   onTogglePlay: () => void;
   onPrevious?: () => void;
@@ -35,121 +36,14 @@ function Artwork({ size = 56, iconSize = 28 }: { size?: number; iconSize?: numbe
   );
 }
 
-export function MediaCard({ focus, variant = 'compact', playing, onTogglePlay, onPrevious, onNext, track }: Props) {
+export function MediaCard({ focus, variant = 'card', playing, onTogglePlay, onPrevious, onNext, track }: Props) {
   const { colors } = useTheme();
-
-  if (variant === 'compact') {
-    return (
-      <View
-        style={{
-          borderRadius: radius.xl,
-          backgroundColor: colors.surfaceContainer,
-          borderWidth: 1,
-          borderColor: colors.outlineVariant,
-          padding: spacing.md,
-        }}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>Recent media • Spotify</Text>
-          <MaterialIcons name="graphic-eq" size={18} color={colors.onSurfaceVariant} />
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.sm }}>
-          <Artwork />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[type.headlineMd, { color: colors.onSurface }]} numberOfLines={1}>Everything In Its Right Place</Text>
-            <Text style={[type.bodyMd, { color: colors.onSurfaceVariant }]}>Radiohead</Text>
-          </View>
-          <Focusable
-            id="play"
-            focus={focus}
-            onPress={onTogglePlay}
-            accessibilityLabel={playing ? 'Pause' : 'Play'}
-            radius={radius.full}
-            style={{
-              width: 60,
-              height: 60,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: colors.primary,
-              borderColor: colors.primary,
-            }}
-          >
-            <MaterialIcons name={playing ? 'pause' : 'play-arrow'} size={32} color={colors.onPrimary} />
-          </Focusable>
-        </View>
-      </View>
-    );
-  }
-
-  if (variant === 'active') {
-    return (
-      <View
-        style={{
-          borderRadius: radius.lg,
-          backgroundColor: colors.surfaceContainer,
-          borderWidth: 1,
-          borderColor: colors.outlineVariant,
-          paddingHorizontal: spacing.md,
-          paddingVertical: spacing.sm,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: spacing.sm,
-        }}
-      >
-        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-          <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
-            Recent media • Spotify
-          </Text>
-          <Text style={[type.bodyMd, { color: colors.onSurface }]} numberOfLines={1}>
-            Everything In Its Right Place
-          </Text>
-          <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
-            Radiohead
-          </Text>
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-          <Focusable
-            id="prev"
-            focus={focus}
-            onPress={onPrevious}
-            accessibilityLabel="Previous track"
-            radius={radius.full}
-            style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceContainerHigh, borderColor: colors.outlineVariant }}
-          >
-            <MaterialIcons name="skip-previous" size={20} color={colors.onSurface} />
-          </Focusable>
-          <Focusable
-            id="play"
-            focus={focus}
-            onPress={onTogglePlay}
-            accessibilityLabel={playing ? 'Pause' : 'Play'}
-            radius={radius.full}
-            style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary, borderColor: colors.primary }}
-          >
-            <MaterialIcons name={playing ? 'pause' : 'play-arrow'} size={24} color={colors.onPrimary} />
-          </Focusable>
-          <Focusable
-            id="next"
-            focus={focus}
-            onPress={onNext}
-            accessibilityLabel="Next track"
-            radius={radius.full}
-            style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceContainerHigh, borderColor: colors.outlineVariant }}
-          >
-            <MaterialIcons name="skip-next" size={20} color={colors.onSurface} />
-          </Focusable>
-        </View>
-      </View>
-    );
-  }
-
-  // Landing variant: spans the bottom two of six stacked rows — artwork and
-  // transport controls on top, track details below a divider. Measure the row
-  // so artwork/controls never exceed the section on shorter screens.
+  const started = useAppStore((s) => s.mediaStarted);
   const [rowHeight, setRowHeight] = useState(136);
   const artSize = Math.min(136, Math.max(48, Math.floor(rowHeight)));
   const sideControlSize = Math.min(56, artSize);
   const playControlSize = Math.min(64, artSize);
+
   const control = (
     id: string,
     label: string,
@@ -159,6 +53,7 @@ export function MediaCard({ focus, variant = 'compact', playing, onTogglePlay, o
     backgroundColor: string,
     foregroundColor: string,
     onPress?: () => void,
+    width?: number,
   ) => (
     <Focusable
       id={id}
@@ -167,7 +62,8 @@ export function MediaCard({ focus, variant = 'compact', playing, onTogglePlay, o
       accessibilityLabel={label}
       radius={radius.lg}
       style={{
-        flex: 1,
+        flex: width ? undefined : 1,
+        width,
         height: size,
         minWidth: 0,
         alignItems: 'center',
@@ -180,6 +76,64 @@ export function MediaCard({ focus, variant = 'compact', playing, onTogglePlay, o
     </Focusable>
   );
 
+  // Map screens: one card height everywhere, or a single button until music has started.
+  if (variant === 'card' && !started) {
+    return (
+      <Focusable
+        id="play"
+        focus={focus}
+        onPress={onTogglePlay}
+        accessibilityLabel="Play songs"
+        radius={radius.lg}
+        style={{
+          height: controlHeight,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: spacing.sm,
+          backgroundColor: colors.primary,
+          borderColor: colors.primary,
+        }}
+      >
+        <MaterialIcons name="play-arrow" size={24} color={colors.onPrimary} />
+        <Text style={[type.titleMd, { color: colors.onPrimary }]}>PLAY SONGS</Text>
+      </Focusable>
+    );
+  }
+
+  if (variant === 'card') {
+    return (
+      <View
+        style={{
+          height: mediaCardHeight,
+          justifyContent: 'center',
+          borderRadius: radius.xl,
+          backgroundColor: colors.surfaceContainer,
+          borderWidth: 1,
+          borderColor: colors.outlineVariant,
+          paddingHorizontal: spacing.md,
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>Recent media • Spotify</Text>
+          <MaterialIcons name="graphic-eq" size={18} color={colors.onSurfaceVariant} />
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[type.titleMd, { color: colors.onSurface }]} numberOfLines={1}>Everything In Its Right Place</Text>
+            <Text style={[type.bodyMd, { color: colors.onSurfaceVariant }]} numberOfLines={1}>Radiohead</Text>
+          </View>
+          {control('prev', 'Previous track', 'skip-previous', 48, 24, colors.surfaceContainerHigh, colors.onSurface, onPrevious, 48)}
+          {control('play', playing ? 'Pause' : 'Play', playing ? 'pause' : 'play-arrow', 60, 32, colors.primary, colors.onPrimary, onTogglePlay, 60)}
+          {control('next', 'Next track', 'skip-next', 48, 24, colors.surfaceContainerHigh, colors.onSurface, onNext, 48)}
+        </View>
+      </View>
+    );
+  }
+
+  // Landing variant: spans the bottom two of six stacked rows — artwork and
+  // transport controls on top, track details below a divider. Measure the row
+  // so artwork/controls never exceed the section on shorter screens.
   return (
     <View
       style={{

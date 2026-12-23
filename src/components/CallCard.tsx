@@ -4,7 +4,7 @@ import { Image, Text, View } from 'react-native';
 import type { FocusApi } from '../input/useFocusScope';
 import { useCallerPhoto } from '../services/callerPhoto';
 import { callInputBlocked, useCallStore, type CallFocus } from '../store/callStore';
-import { radius, spacing, type, useTheme } from '../theme/tokens';
+import { mediaCardHeight, radius, spacing, type, useTheme } from '../theme/tokens';
 import type { CallView } from './CallSection';
 import { Focusable } from './Focusable';
 
@@ -13,6 +13,8 @@ type Props = {
   view: CallView;
   /** The tall main-menu card with the caller's photo. */
   large?: boolean;
+  /** Stands in for the media card on map screens, so it takes the same size. */
+  inMediaSlot?: boolean;
 };
 
 /** The call buttons are highlighted from the call store, so they work on every screen. */
@@ -61,7 +63,7 @@ function Avatar({ name, number }: { name: string; number: string }) {
 }
 
 /** Caller ID with Answer / Hang up. */
-export function CallCard({ view, large = false }: Props) {
+export function CallCard({ view, large = false, inMediaSlot = false }: Props) {
   const { colors } = useTheme();
   const focus = useCallButtonFocus();
   const name = useCallStore((s) => s.name);
@@ -151,6 +153,7 @@ export function CallCard({ view, large = false }: Props) {
           alignItems: 'center',
           gap: spacing.sm,
         },
+        inMediaSlot && { height: mediaCardHeight, borderRadius: radius.xl },
       ]}
     >
       <View style={{ flex: 1, minWidth: 0 }}>

@@ -17,13 +17,15 @@ type Props = {
   media?: ReactNode;
   /** Take the parent's remaining height, as the main menu does. */
   fill?: number;
+  /** Corner rounding of the colour wash, to match the card under it. */
+  washRadius?: number;
 };
 
 /**
  * A section that a call takes over. Answering washes it green and hanging up
  * washes it red; the content underneath is swapped while the colour is solid.
  */
-export function CallSection({ status, renderCall, media, fill }: Props) {
+export function CallSection({ status, renderCall, media, fill, washRadius = radius.lg }: Props) {
   const { colors } = useTheme();
   const target: CallView | 'idle' = status === 'incoming' || status === 'active' ? status : 'idle';
   const [shown, setShown] = useState(target);
@@ -81,7 +83,7 @@ export function CallSection({ status, renderCall, media, fill }: Props) {
             position: 'absolute',
             inset: 0,
             opacity,
-            borderRadius: radius.lg,
+            borderRadius: washRadius,
             backgroundColor: accepted ? colors.success : colors.error,
             alignItems: 'center',
             justifyContent: 'center',

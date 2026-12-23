@@ -45,6 +45,9 @@ Short handoff for Wheely.
 
 - More (`/more`): the dock More button opens this full screen (design/more_menu) from landing and navigation; a ride keeps running underneath (navigation's hardware Back is ignored while unfocused). Rows: Phone, Update Home, Update Work, Settings (no Ask AI or Donate). The Update rows only change the saved location (search, or `SavedPlaceMapPicker` for the map); trips start from landing. Saving goes through `src/services/savedPlaces.ts`, which replaces "Selected on map" with the looked-up name.
 
+- Media (placeholder playback): nothing plays at app start. On preview/ride/arrived, `MediaCard variant="card"` is a full-width PLAY SONGS button until `appStore.mediaStarted`, then one card of fixed height (`mediaCardHeight`, 112 dp, shared with the call card that replaces it; no artwork) with prev/play/next rounded squares, also after pausing. Landing keeps `variant="full"`. Prev/next on map screens do nothing yet. Real Spotify start/control needs a dev build.
+- Ride info bar: one line, minutes left • distance left • speed. The route notice is a small right-aligned caption above it (Google requires it; keep it clear of the logo).
+
 - Call someone? (`/contacts`, from the landing tile and More's row; rider-confirmed working): last contacted (calls started from Wheely only), up to 5 favourites A–Z (`appStore.favourites`), Add, Find a contact (`ContactPicker`, `expo-contacts`, in Expo Go), Edit favourites (Change / Remove / Cancel). Calls open the phone app via `tel:` (`src/services/calls.ts`); Expo Go has no `CALL_PHONE`.
 - Calls and music: `mediaPlaying` is shared; `src/store/callStore.ts` pauses it for a call and resumes only if it was playing (dialer: on return to the app). **Calls are simulated only** (test pad "TEST INCOMING CALL", uses the first favourite).
 - Call UI on every screen: landing = large card (photo/initials) covering the Call someone? tile + media; `/navigation` (preview, ride, arrived) = `CallCard` in place of the media card (never also the `AppShell` one); elsewhere `AppShell` shows the small card (screens with their own pass `hostsCall`). `CallSection` washes it green ("Call accepted") or red ("Call ended") for about 1.3 s. `CallHost` speaks "Call from <name>" (`expo-speech`).
@@ -59,7 +62,8 @@ Short handoff for Wheely.
 - Setup first: EAS build, and a Google Maps Android API key in the app config (none today, so the map would likely be blank outside Expo Go).
 
 ## Known issues / next exact tasks
-- Rider tested the full-screen map layout with the 56 dp bottom buttons, aligned widths, bottom fade, Google logo position and More label: fine. More touch-ups are coming from the rider. Light theme not specifically confirmed.
+- Rider tested the full-screen map layout with the 56 dp bottom buttons, aligned widths, bottom fade, Google logo position and More label: fine. Light theme not specifically confirmed.
+- Rider approved the one-line ride bar, PLAY SONGS button, the media card and the same-size call card on preview/ride/arrived.
 - Rider said the screen transitions are fine for now (high refresh rate idea dropped).
 - Rider approved the in-ride call card, its green/red wash, and Call someone? (contacts, favourites, calling). Rider-confirmed: calls on the main menu, route preview (single card) and the other screens tested.
 - Awaiting device check (`559e619`): Update Home/Work by search and map (also during a ride), the normal destination map pick (its code moved to `mapPick.tsx`), the full-width More button, Up/Down order without Ask AI, and IGNORE while off-route.
