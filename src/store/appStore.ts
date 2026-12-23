@@ -39,6 +39,8 @@ type AppState = {
   visorContrast: boolean;
   units: UnitMode;
   hidEnabled: boolean;
+  /** Off route: take the new route at once, or ask first. */
+  autoReroute: boolean;
   showSimulator: boolean;
   destination: string | null;
   destinationSubtitle: string | null;
@@ -58,6 +60,7 @@ type AppState = {
   toggleVoiceWake: () => void;
   toggleVisorContrast: () => void;
   toggleUnits: () => void;
+  toggleAutoReroute: () => void;
   setHidEnabled: (enabled: boolean) => void;
   setShowSimulator: (show: boolean) => void;
   setDestination: (destination: string, subtitle?: string, coords?: { latitude: number; longitude: number } | null) => void;
@@ -77,6 +80,7 @@ export const useAppStore = create<AppState>()(
       visorContrast: true,
       units: 'US',
       hidEnabled: true,
+      autoReroute: true,
       showSimulator: false,
       destination: null,
       destinationSubtitle: null,
@@ -110,6 +114,7 @@ export const useAppStore = create<AppState>()(
       toggleVoiceWake: () => set((s) => ({ voiceWake: !s.voiceWake })),
       toggleVisorContrast: () => set((s) => ({ visorContrast: !s.visorContrast })),
       toggleUnits: () => set((s) => ({ units: s.units === 'US' ? 'METRIC' : 'US' })),
+      toggleAutoReroute: () => set((s) => ({ autoReroute: !s.autoReroute })),
       setHidEnabled: (hidEnabled) => set({ hidEnabled }),
       setShowSimulator: (showSimulator) => set({ showSimulator }),
       setDestination: (destination, subtitle, coords) =>
@@ -137,6 +142,7 @@ export const useAppStore = create<AppState>()(
         visorContrast: s.visorContrast,
         units: s.units,
         hidEnabled: s.hidEnabled,
+        autoReroute: s.autoReroute,
         showSimulator: s.showSimulator,
         homePlace: s.homePlace,
         workPlace: s.workPlace,

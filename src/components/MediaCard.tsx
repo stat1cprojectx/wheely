@@ -181,7 +181,8 @@ export function MediaCard({ focus, variant = 'card', playing, onTogglePlay, onPr
             {track?.artist ?? 'Radiohead • Kid A'}
           </Text>
         </View>
-        <Text style={[type.monoSml, { color: colors.primary }]}>Spotify</Text>
+        {/* Android clips the last letter of this font without the spare width. */}
+        <Text style={[type.monoSml, { color: colors.primary, flexShrink: 0, minWidth: 56, textAlign: 'right' }]}>Spotify</Text>
       </View>
     </View>
   );

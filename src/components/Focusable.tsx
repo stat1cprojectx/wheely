@@ -47,8 +47,8 @@ export function Focusable({
         styles.base,
         { borderRadius: radius },
         active && {
-          borderColor: colors.primary,
-          shadowColor: colors.primary,
+          borderColor: colors.secondary,
+          shadowColor: colors.secondary,
           shadowOpacity: 0.4,
           shadowRadius: 14,
           shadowOffset: { width: 0, height: 0 },
@@ -61,13 +61,11 @@ export function Focusable({
     >
       {children}
       {active && (
-        <View
-          pointerEvents="none"
-          style={[
-            styles.ring,
-            { borderRadius: radius + 3, borderColor: colors.primary },
-          ]}
-        />
+        // Yellow with a dark edge: stands out on the blue route and on the red and green buttons.
+        <>
+          <View pointerEvents="none" style={[styles.edge, { borderRadius: radius + 6 }]} />
+          <View pointerEvents="none" style={[styles.ring, { borderRadius: radius + 4, borderColor: colors.secondary }]} />
+        </>
       )}
     </Pressable>
   );
@@ -80,8 +78,14 @@ const styles = StyleSheet.create({
   },
   ring: {
     position: 'absolute',
-    inset: -3,
-    borderWidth: 3,
+    inset: -4,
+    borderWidth: 4,
+  },
+  edge: {
+    position: 'absolute',
+    inset: -6,
+    borderWidth: 2,
+    borderColor: '#0B0F14',
   },
   disabled: { opacity: 0.45 },
 });

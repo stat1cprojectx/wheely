@@ -201,7 +201,7 @@ export function GoogleMapView({
       )}
       {visibleRemaining.length > 1 && (
         <>
-          <Polyline coordinates={visibleRemaining} strokeWidth={routeWidth + 6} strokeColor={map.routeBorder} lineCap="round" lineJoin="round" />
+          <Polyline coordinates={visibleRemaining} strokeWidth={routeWidth + (routeWidth < 12 ? 4 : 6)} strokeColor={map.routeBorder} lineCap="round" lineJoin="round" />
           <Polyline coordinates={visibleRemaining} strokeWidth={routeWidth} strokeColor={map.route} lineCap="round" lineJoin="round" />
         </>
       )}

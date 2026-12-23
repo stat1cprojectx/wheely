@@ -4,32 +4,49 @@
  * Mirrors standard turn-by-turn practice (Mapbox Navigation viewport data
  * source / Google Maps style): zoom in at low speed where streets, buildings,
  * and turn detail matter; zoom out on highways so more of the route is visible.
- * All values are clamped and quantized to half-zoom steps to avoid restlessness.
+ * Zoom is quantized to quarter steps to avoid restlessness.
  */
-const MIN_ZOOM = 15;
-const MAX_ZOOM = 19;
 /** At this zoom or closer, the route is widened to hold Google road names. */
-export const ROAD_NAME_MIN_ZOOM = 17.5;
+export const ROAD_NAME_MIN_ZOOM = 18;
 
-/** [map zoom, route line width in dp]; 17.5 and up is wide enough to hold road names. */
-const ROUTE_WIDTHS = [
-  [13, 5],
-  [16, 10],
-  [ROAD_NAME_MIN_ZOOM, 18],
-  [19, 22],
+/** [km/h, map zoom]; the camera glides between these. Higher zoom is closer. */
+const SPEED_ZOOMS = [
+  [5, 19.5],
+  [12.5, 19.25],
+  [20, 18.75],
+  [32, 18],
+  [47, 17.25],
+  [62, 16.5],
+  [80, 16],
+  [100, 15.5],
 ] as const;
+
+/** [map zoom, route line width in dp]; thin when zoomed out so two carriageways stay apart. */
+const ROUTE_WIDTHS = [
+  [13, 4],
+  [16, 6],
+  [17, 9],
+  [17.5, 12],
+  [ROAD_NAME_MIN_ZOOM, 18],
+  [19, 20],
+  [19.5, 22],
+] as const;
+
+function interpolate(stops: readonly (readonly [number, number])[], at: number) {
+  let [fromAt, fromValue] = stops[0];
+  for (const [toAt, toValue] of stops) {
+    if (at <= toAt) {
+      const t = toAt === fromAt ? 1 : Math.max(0, (at - fromAt) / (toAt - fromAt));
+      return fromValue + (toValue - fromValue) * t;
+    }
+    [fromAt, fromValue] = [toAt, toValue];
+  }
+  return fromValue;
+}
 
 /** Route line width for the map's actual zoom, interpolated between the stops. */
 export function routeWidthForZoom(zoom: number) {
-  let [fromZoom, fromWidth]: readonly number[] = ROUTE_WIDTHS[0];
-  for (const [toZoom, toWidth] of ROUTE_WIDTHS) {
-    if (zoom <= toZoom) {
-      const t = toZoom === fromZoom ? 1 : Math.max(0, (zoom - fromZoom) / (toZoom - fromZoom));
-      return fromWidth + (toWidth - fromWidth) * t;
-    }
-    [fromZoom, fromWidth] = [toZoom, toWidth];
-  }
-  return fromWidth;
+  return interpolate(ROUTE_WIDTHS, zoom);
 }
 
 /** Shortest signed angle from north, in [-180, 180). */
@@ -39,24 +56,13 @@ export function angleFromNorth(heading: number) {
 
 export function adaptiveNavCamera(speedMps: number, previousZoom?: number) {
   const kmh = Math.max(0, Number.isFinite(speedMps) ? speedMps * 3.6 : 0);
-  // Leaving the close zoom takes 55 km/h and returning to it takes 45 km/h.
-  const closeLimit = previousZoom == null ? 50 : previousZoom >= ROAD_NAME_MIN_ZOOM ? 55 : 45;
-  let rawZoom: number;
-  if (kmh <= 20) rawZoom = 19; // congestion / dense streets
-  else if (kmh <= 35) rawZoom = 18.5; // slow urban
-  else if (kmh <= closeLimit) rawZoom = ROAD_NAME_MIN_ZOOM; // urban roads
-  else if (kmh <= 70) rawZoom = 16.5; // arterials
-  else if (kmh <= 90) rawZoom = 16; // fast arterials / motorways
-  else if (kmh <= 110) rawZoom = 15.5; // highways
-  else rawZoom = 15; // high-speed highways
+  const target = Math.round(interpolate(SPEED_ZOOMS, kmh) * 4) / 4;
+  // A quarter step is needed to move, so a steady speed does not make it hunt.
+  const zoom = previousZoom != null && Math.abs(target - previousZoom) < 0.25 ? previousZoom : target;
 
-  const targetZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, rawZoom));
-  // Require a full half-zoom step before leaving the current level.
-  const zoom =
-    previousZoom != null && Math.abs(targetZoom - previousZoom) < 0.5 ? previousZoom : targetZoom;
-
-  // Push the rider lower on screen with more road ahead as speed increases.
-  const lookAheadMeters = Math.round(Math.min(130, Math.max(40, 40 + kmh * 0.7)));
+  // Keep the rider about the same distance below the centre on screen at any zoom.
+  const metersPerDp = 152500 / 2 ** zoom;
+  const lookAheadMeters = Math.round(Math.min(160, Math.max(20, 100 * metersPerDp)));
 
   return { zoom, lookAheadMeters };
 }

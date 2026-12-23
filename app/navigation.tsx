@@ -25,15 +25,17 @@ import {
   formatDistance,
   formatDuration,
   formatSpeed,
+  headingDeltaDegrees,
   isAbortError,
-  projectRoute,
   reverseGeocodePoint,
   routeNotice,
   type PlaceResult,
   type RoutePlan,
 } from '../src/services/routing';
+import { createRouteTracker, splitRoute } from '../src/services/progress';
 import { PIN_LABEL, storeSavedPlace } from '../src/services/savedPlaces';
 import { createRouteSampler, SIMULATION_SPEED_MPS } from '../src/services/simulation';
+import { useSmoothRider } from '../src/services/useSmoothRider';
 import { useAppStore } from '../src/store/appStore';
 import { consumeCallBack, isCallLive, useCallStore } from '../src/store/callStore';
 import { useNavigationStore } from '../src/store/navigationStore';
@@ -43,8 +45,9 @@ type Phase = 'preview' | 'active' | 'complete';
 type SearchKind = 'origin' | 'destination';
 
 const PREVIEW_ORDER = ['change-origin', 'change-destination', 'start', 'prev', 'play', 'next', 'more'];
-const ACTIVE_ORDER = ['exit', 'voice', 'simulate', 'prev', 'play', 'next', 'more'];
-const ACTIVE_UNFOLLOW_ORDER = ['recenter', 'exit', 'voice', 'simulate', 'prev', 'play', 'next', 'more'];
+// Top of the screen to the bottom, so Down walks straight down and wraps round.
+const ACTIVE_ORDER = ['voice', 'simulate', 'exit', 'prev', 'play', 'next', 'more'];
+const ACTIVE_UNFOLLOW_ORDER = ['voice', 'simulate', 'recenter', 'exit', 'prev', 'play', 'next', 'more'];
 const ACTIVE_REROUTE_ORDER = ['reroute-follow', 'reroute-ignore', ...ACTIVE_ORDER];
 const ACTIVE_UNFOLLOW_REROUTE_ORDER = ['reroute-follow', 'reroute-ignore', ...ACTIVE_UNFOLLOW_ORDER];
 const COMPLETE_ORDER = ['ive-arrived', 'search-again', 'prev', 'play', 'next', 'more'];
@@ -54,14 +57,21 @@ const TURN_ADVANCE_METERS = 30;
 const ARRIVAL_METERS = 15;
 const DIRECT_ARRIVAL_METERS = 25;
 const ROUTE_HEADING_MAX_DISTANCE = 25;
-const OFF_ROUTE_DISTANCE = 70;
-const BACK_ON_ROUTE_DISTANCE = 30;
-const OFF_ROUTE_SUSTAIN_MS = 3000;
+// Off route past this, widened by poor GPS accuracy up to the maximum.
+const OFF_ROUTE_MIN_DISTANCE = 35;
+const OFF_ROUTE_MAX_DISTANCE = 60;
+// Riding against the route's direction also counts, however close it is.
+const WRONG_WAY_DEGREES = 110;
+const BACK_ON_ROUTE_DISTANCE = 25;
+const OFF_ROUTE_SUSTAIN_MS = 2000;
 const ON_ROUTE_SUSTAIN_MS = 5000;
-const REROUTE_MIN_INTERVAL_MS = 15000;
+const REROUTE_MIN_INTERVAL_MS = 8000;
+const REROUTED_NOTICE_MS = 4000;
+/** Movement needed before the direction between two fixes means anything. */
+const BEARING_MIN_METERS = 3;
 const REROUTE_MIN_MOVE_METERS = 30;
 const IGNORE_COOLDOWN_MS = 45000;
-const REROUTE_MAX_INTERVAL_MS = 60000;
+const REROUTE_MAX_INTERVAL_MS = 30000;
 
 function parseCoord(value: string | number | null | undefined) {
   if (value == null || value === '') return Number.NaN;
@@ -113,6 +123,8 @@ export default function NavigationScreen() {
   const [offRouteSuggested, setOffRouteSuggested] = useState<RoutePlan | null>(null);
   const [rerouteLoading, setRerouteLoading] = useState(false);
   const [rerouteDismissed, setRerouteDismissed] = useState(false);
+  const [rerouted, setRerouted] = useState(false);
+  const autoReroute = useAppStore((s) => s.autoReroute);
   const [smoothedSpeed, setSmoothedSpeed] = useState<number | null>(null);
   const [mapRouteTarget, setMapRouteTarget] = useState<LatLng | null>(null);
   const [origin, setOrigin] = useState<{ coordinate: LatLng; name: string } | null>(null);
@@ -150,7 +162,6 @@ export default function NavigationScreen() {
   const searchRef = useRef(search);
   const mapPickModeRef = useRef(mapPickMode);
   const previousZoomRef = useRef<number | undefined>(undefined);
-  const lastProjectionSegmentRef = useRef<number | null>(null);
   const focusRef = useRef<FocusApi | null>(null);
   const reverseAbortRef = useRef<AbortController | null>(null);
   const offRouteSinceRef = useRef<number | null>(null);
@@ -258,9 +269,13 @@ export default function NavigationScreen() {
       // Android often reports heading 0 until speed builds; prefer movement
       // bearing in that case so the live blue arrow tracks the real direction.
       const gpsHeading = coord.heading != null && coord.heading > 0 ? coord.heading : null;
-      const heading = gpsHeading ?? (previous ? bearingBetween(previous, coord) : coord.heading ?? 0);
+      // Standstill jitter must not spin the arrow, so bearings need real movement.
+      const moved = !previous || distanceMeters(previous, coord) >= BEARING_MIN_METERS;
+      const heading =
+        gpsHeading ??
+        (previous ? (moved ? bearingBetween(previous, coord) : previous.heading ?? 0) : coord.heading ?? 0);
       const next = { ...coord, heading };
-      lastCoordRef.current = next;
+      lastCoordRef.current = moved ? next : { ...previous, heading };
       setCurrent(next);
     },
     [setCurrent],
@@ -373,20 +388,13 @@ export default function NavigationScreen() {
     return () => clearInterval(timer);
   }, [applyLocation, phase, sampler, simulating]);
 
+  // Progress only exists for a ride: a preview must not guess that any of the
+  // route is already covered.
+  const tracker = useMemo(() => (route ? createRouteTracker(route.coordinates) : null), [route]);
   const projection = useMemo(
-    () =>
-      route && current
-        ? projectRoute(current, route.coordinates, {
-            heading: current.heading,
-            speed: current.speed,
-            previousSegment: lastProjectionSegmentRef.current,
-          })
-        : null,
-    [current, route],
+    () => (tracker && current && phase === 'active' ? tracker.update(current) : null),
+    [current, phase, tracker],
   );
-  useEffect(() => {
-    lastProjectionSegmentRef.current = projection?.segmentIndex ?? null;
-  }, [projection]);
 
   // Derive the upcoming maneuver from cumulative step distances along the
   // mapped route rather than a fixed proximity radius to a raw GPS point.
@@ -412,7 +420,20 @@ export default function NavigationScreen() {
     if (phase !== 'active' || simulating || !current || !destinationPlace || !routeDestination) return;
     const now = Date.now();
 
-    if (offRouteDistance > OFF_ROUTE_DISTANCE) {
+    const limit = Math.min(
+      OFF_ROUTE_MAX_DISTANCE,
+      Math.max(OFF_ROUTE_MIN_DISTANCE, 25 + (current.accuracy ?? 0)),
+    );
+    const speedNow = current.speed ?? 0;
+    const wrongWay =
+      speedNow > 3 &&
+      !!projection &&
+      current.heading != null &&
+      headingDeltaDegrees(projection.bearing, current.heading) > WRONG_WAY_DEGREES;
+    // Standing a little way from the line (a parking spot) is not leaving it.
+    const strayed = offRouteDistance > limit && (speedNow > 1.5 || offRouteDistance > 2 * limit);
+
+    if (strayed || wrongWay) {
       onRouteSinceRef.current = null;
       if (offRouteSinceRef.current == null) offRouteSinceRef.current = now;
     } else if (offRouteDistance <= BACK_ON_ROUTE_DISTANCE) {
@@ -432,11 +453,11 @@ export default function NavigationScreen() {
     const sustained =
       offRouteSinceRef.current != null && now - offRouteSinceRef.current >= OFF_ROUTE_SUSTAIN_MS;
     // IGNORE pauses requests too, so ignored suggestions cost nothing.
-    if (!sustained || rerouteDismissed) return;
+    if (!sustained || (rerouteDismissed && !autoReroute)) return;
     const movedEnough =
       !rerouteOriginRef.current ||
       distanceMeters(rerouteOriginRef.current, current) >= REROUTE_MIN_MOVE_METERS;
-    // 15 s, then 30 s, then every 60 s while still off route.
+    // 8 s, then 16 s, then every 30 s while still off route.
     const interval = Math.min(
       REROUTE_MIN_INTERVAL_MS * 2 ** Math.max(0, rerouteCountRef.current - 1),
       REROUTE_MAX_INTERVAL_MS,
@@ -450,10 +471,18 @@ export default function NavigationScreen() {
     const controller = new AbortController();
     rerouteAbortRef.current = controller;
     setRerouteLoading(true);
-    fetchRoute(current, { ...destinationPlace, coordinate: routeDestination }, controller.signal)
+    const facing = speedNow > 3 ? (current.heading ?? undefined) : undefined;
+    fetchRoute(current, { ...destinationPlace, coordinate: routeDestination }, controller.signal, facing)
       .then((plan) => {
         if (controller.signal.aborted || phaseRef.current !== 'active') return;
-        setOffRouteSuggested(plan);
+        if (!useAppStore.getState().autoReroute) {
+          setOffRouteSuggested(plan);
+          return;
+        }
+        offRouteSinceRef.current = null;
+        setOffRouteSuggested(null);
+        setRoute(plan);
+        setRerouted(true);
       })
       .catch((error) => {
         if (!isAbortError(error)) setRerouteLoading(false);
@@ -462,20 +491,36 @@ export default function NavigationScreen() {
         if (!controller.signal.aborted) setRerouteLoading(false);
       });
   }, [
+    autoReroute,
     current,
     destinationPlace,
     offRouteDistance,
     phase,
+    projection,
     rerouteDismissed,
     routeDestination,
+    setRoute,
     simulating,
   ]);
+
+  useEffect(() => {
+    if (!rerouted) return;
+    const timer = setTimeout(() => setRerouted(false), REROUTED_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [rerouted, route]);
+
+  // How far along the route the ride has got; a paused ride remembers it.
+  const coveredDistance = phase === 'active' ? (projection?.distanceFromStart ?? 0) : (resumeDistance ?? 0);
+  const paused = useMemo(
+    () => (route && phase !== 'active' && resumeDistance != null ? splitRoute(route.coordinates, resumeDistance) : null),
+    [phase, resumeDistance, route],
+  );
 
   // The rider marker sits on the road-snapped route point. Once finished it
   // stays at the route end so the gap to the destination pin stays visible.
   const riderPoint = finished
     ? (route?.coordinates[route.coordinates.length - 1] ?? current)
-    : (projection?.point ?? current);
+    : (projection?.point ?? paused?.point ?? current);
   const destinationGap =
     riderPoint && destinationPlace
       ? distanceMeters(riderPoint, destinationPlace.coordinate)
@@ -484,11 +529,11 @@ export default function NavigationScreen() {
   const nextStep = route?.steps[Math.min(activeStepIndex, route.steps.length - 1)] ?? null;
   const distanceToTurn = nextStep && current ? distanceMeters(current, nextStep.location) : 0;
 
-  const activeDistance = projection?.remainingMeters ?? route?.distanceMeters ?? 0;
+  const activeDistance = projection?.remainingMeters ?? Math.max(0, (route?.distanceMeters ?? 0) - coveredDistance);
   const activeDuration = route
-    ? route.durationSeconds * (projection ? 1 - projection.ratio : 1)
+    ? route.durationSeconds *
+      (projection ? 1 - projection.ratio : Math.max(0, 1 - coveredDistance / Math.max(1, route.distanceMeters)))
     : 0;
-  const coveredDistance = projection?.distanceFromStart ?? 0;
   const speed = formatSpeed(current?.speed, units);
 
   // Snap to the OSRM road tangent whenever the rider is on the route; GPS
@@ -505,12 +550,28 @@ export default function NavigationScreen() {
   // projection keeps the arrow on the road being ridden.
   const onRoute =
     !!projection && projection.distanceToRoute <= ROUTE_HEADING_MAX_DISTANCE && activeDistance > 0;
-  const mapRider = simulating || finished
+  const fixRider = simulating || finished
     ? riderPoint
     : onRoute && projection
       ? { ...projection.point, accuracy: current?.accuracy }
       : (current ?? riderPoint);
-  const mapHeading = onRoute ? riderHeading : (gpsHeading ?? riderHeading);
+  const fixHeading = onRoute ? riderHeading : (gpsHeading ?? riderHeading);
+  // Simulate Ride already moves smoothly; live GPS needs filling in between fixes.
+  const smooth = useSmoothRider(
+    phase === 'active' && !simulating && current && fixRider
+      ? {
+          fix: current,
+          point: fixRider,
+          heading: fixHeading,
+          meters: onRoute && projection ? projection.distanceFromStart : null,
+        }
+      : null,
+    sampler,
+  );
+  const mapRider = smooth?.point ?? fixRider;
+  const mapHeading = smooth?.heading ?? fixHeading;
+  // Cut the line where the arrow is drawn, so grey never trails behind it.
+  const shownSplit = route && smooth?.meters != null ? splitRoute(route.coordinates, smooth.meters) : null;
 
   // EMA over ~1 s GPS ticks keeps speed-based zoom smooth; transition only on
   // half-zoom steps via adaptiveNavCamera hysteresis.
@@ -539,7 +600,7 @@ export default function NavigationScreen() {
     (place: PlaceResult) => {
       // Changing the end during/after a ride starts the new route from where
       // the rider actually is; the old traveled history is discarded.
-      if (projection && projection.distanceFromStart > ARRIVAL_METERS && riderPoint) {
+      if ((finished || coveredDistance > ARRIVAL_METERS) && riderPoint) {
         setOrigin({ coordinate: riderPoint, name: 'Current location' });
       }
       reverseAbortRef.current?.abort();
@@ -563,7 +624,7 @@ export default function NavigationScreen() {
       setSimulating(false);
       setError(null);
     },
-    [clearOffRoute, clearPin, projection, riderPoint, saveAs, setDestination, setError, setFollow],
+    [clearOffRoute, clearPin, coveredDistance, finished, riderPoint, saveAs, setDestination, setError, setFollow],
   );
 
   const openMapPick = useCallback(() => {
@@ -687,6 +748,7 @@ export default function NavigationScreen() {
       routedFor.current = `${here.latitude.toFixed(5)},${here.longitude.toFixed(5)}->${routeDestination.latitude.toFixed(6)},${routeDestination.longitude.toFixed(6)}`;
       routeAbortRef.current?.abort();
       clearOffRoute();
+      tracker?.reset(0);
       applyLocation(here);
       setOrigin(null);
       setRouteOrigin(here);
@@ -702,7 +764,7 @@ export default function NavigationScreen() {
     } finally {
       if (startAbortRef.current === controller) startAbortRef.current = null;
     }
-  }, [applyLocation, clearOffRoute, destinationPlace, routeDestination, setError, setFollow, setLoading, setRoute]);
+  }, [applyLocation, clearOffRoute, destinationPlace, routeDestination, setError, setFollow, setLoading, setRoute, tracker]);
 
   const startNavigation = useCallback(() => {
     if (finished) {
@@ -716,11 +778,12 @@ export default function NavigationScreen() {
     arrivalRef.current = false;
     clearOffRoute();
     simDistanceRef.current = resumeDistance ?? 0;
+    tracker?.reset(resumeDistance ?? 0);
     setResumeDistance(null);
     setPhase('active');
     setFollow(true);
     setActiveStepIndex(route && route.steps.length > 1 ? 1 : 0);
-  }, [clearOffRoute, finished, openSearch, origin, resumeDistance, route, setFollow, startFromHere]);
+  }, [clearOffRoute, finished, openSearch, origin, resumeDistance, route, setFollow, startFromHere, tracker]);
 
   // Back/EXIT during a ride pauses on the From/To preview, keeping the gray/blue
   // progress split so START resumes the remaining route.
@@ -852,9 +915,11 @@ export default function NavigationScreen() {
   }, [setFollow]);
 
   const showRerouteCard =
-    phase === 'active' && !simulating && !rerouteDismissed && (!!offRouteSuggested || rerouteLoading);
+    phase === 'active' &&
+    !simulating &&
+    (autoReroute ? rerouteLoading || rerouted : !rerouteDismissed && (!!offRouteSuggested || rerouteLoading));
   const showRerouteActions =
-    phase === 'active' && !simulating && !!offRouteSuggested && !rerouteDismissed;
+    phase === 'active' && !simulating && !autoReroute && !!offRouteSuggested && !rerouteDismissed;
   // On the ride screens the buttons stay on the call until it ends.
   const screenOrder = showCall
     ? ['call-hangup']
@@ -875,6 +940,11 @@ export default function NavigationScreen() {
   const order = mediaStarted ? screenOrder : screenOrder.filter((id) => id !== 'prev' && id !== 'next');
 
   const openMore = () => router.push('/more');
+  // A simulation picks up from where the ride has got to.
+  const toggleSimulation = () => {
+    if (!simulating) simDistanceRef.current = projection?.distanceFromStart ?? 0;
+    setSimulating((v) => !v);
+  };
 
   const focus = useFocusScope({
     id: 'navigation',
@@ -927,7 +997,7 @@ export default function NavigationScreen() {
           setVoiceOn((v) => !v);
           return;
         case 'simulate':
-          setSimulating((v) => !v);
+          toggleSimulation();
           return;
         case 'play':
           toggleMedia();
@@ -986,8 +1056,9 @@ export default function NavigationScreen() {
   // Clears the route caption that sits above the info bar.
   const recenterBottom = controlHeight + spacing.xl + spacing.sm;
   const mapMode = phase === 'active' ? 'active' : complete ? 'complete' : isPreview ? 'preview' : 'idle';
-  const mapTraveled = finished ? (route?.coordinates ?? []) : (projection?.traveled ?? []);
-  const mapRemaining = finished ? [] : (projection?.remaining ?? []);
+  const split = shownSplit ?? projection ?? paused;
+  const mapTraveled = finished ? (route?.coordinates ?? []) : (split?.traveled ?? []);
+  const mapRemaining = finished ? [] : (split?.remaining ?? []);
   // The map reaches the bottom of the screen; telling it what the tiles cover
   // keeps the rider and the framed route where they were.
   const coveredBottom = windowHeight > 0 ? Math.max(0, Math.round(backdropHeight - windowHeight)) : 0;
@@ -1017,7 +1088,7 @@ export default function NavigationScreen() {
               remainingRoute={mapPickMode ? [] : mapRemaining}
               follow={follow && (mapPickMode || phase === 'active')}
               heading={mapPickMode ? 0 : mapHeading}
-              cameraDuration={simulating ? 220 : 900}
+              cameraDuration={simulating || smooth ? 220 : 900}
               recenterToken={recenterToken}
               zoom={navCamera.zoom}
               lookAheadMeters={navCamera.lookAheadMeters}
@@ -1190,7 +1261,11 @@ export default function NavigationScreen() {
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
                       <MaterialIcons name="alt-route" size={20} color={colors.onPrimaryContainer} />
                       <Text style={[type.labelLg, { color: colors.onPrimaryContainer }]}>
-                        {offRouteSuggested ? 'OFF ROUTE · NEW ROUTE READY' : 'OFF ROUTE · RECALCULATING'}
+                        {offRouteSuggested
+                          ? 'OFF ROUTE · NEW ROUTE READY'
+                          : rerouteLoading
+                            ? 'OFF ROUTE · RECALCULATING'
+                            : 'ROUTE UPDATED'}
                       </Text>
                     </View>
                     {offRouteSuggested && (
@@ -1256,13 +1331,12 @@ export default function NavigationScreen() {
                   voiceOn ? colors.onSurface : colors.outline,
                   () => setVoiceOn((v) => !v),
                   'Voice guidance',
-                  voiceOn,
                 )}
                 {roundControl(
                   'simulate',
                   simulating ? 'stop' : 'directions-bike',
                   simulating ? colors.onSecondary : colors.primary,
-                  () => setSimulating((v) => !v),
+                  toggleSimulation,
                   simulating ? 'Stop ride simulation' : 'Simulate ride',
                   simulating,
                 )}

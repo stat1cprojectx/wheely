@@ -11,7 +11,7 @@ import { useFocusScope } from '../src/input/useFocusScope';
 import { useAppStore } from '../src/store/appStore';
 import { radius, spacing, type, useTheme } from '../src/theme/tokens';
 
-const ORDER = ['theme', 'helmet', 'voice', 'visor', 'units', 'controller', 'go-back'];
+const ORDER = ['theme', 'helmet', 'voice', 'visor', 'units', 'reroute', 'controller', 'go-back'];
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -23,6 +23,7 @@ export default function SettingsScreen() {
     visorContrast, toggleVisorContrast,
     units, toggleUnits,
     hidEnabled,
+    autoReroute, toggleAutoReroute,
   } = useAppStore();
   const bikeState = useAppStore((s) => s.bikeState);
   const [volumeMode, setVolumeMode] = useState(false);
@@ -49,6 +50,7 @@ export default function SettingsScreen() {
         case 'voice': toggleVoiceWake(); return;
         case 'visor': toggleVisorContrast(); return;
         case 'units': toggleUnits(); return;
+        case 'reroute': toggleAutoReroute(); return;
         case 'controller': router.push('/controller'); return;
         case 'go-back': router.back(); return;
       }
@@ -178,6 +180,17 @@ export default function SettingsScreen() {
             </View>
           }
           onPress={toggleUnits}
+        />
+
+        <SettingsRow
+          id="reroute"
+          focus={focus}
+          icon="alt-route"
+          iconColor={colors.success}
+          title="Auto reroute"
+          subtitle={autoReroute ? 'Takes the new route at once' : 'Asks before changing route'}
+          right={<TogglePill on={autoReroute} />}
+          onPress={toggleAutoReroute}
         />
 
         <SettingsRow

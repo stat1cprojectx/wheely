@@ -36,6 +36,11 @@ export type RouteProjectionOptions = {
   speed?: number | null;
   /** Previously matched segment index, used for continuity across GPS jitter. */
   previousSegment?: number | null;
+  /** Only look at this stretch of the route, in metres from its start. */
+  fromMeters?: number;
+  toMeters?: number;
+  /** Where the rider was; settles ties between two legs passing the same spot. */
+  aroundMeters?: number;
 };
 
 export type RouteProjection = {
@@ -75,7 +80,7 @@ const GOOGLE_SEARCH_TIMEOUT_MS = 8000;
 
 // Separate budget for live-traffic two-wheeler routes (recalculations happen
 // frequently, so cache briefly and never bill indefinitely).
-const MAX_GOOGLE_ROUTES_PER_SESSION = 50;
+const MAX_GOOGLE_ROUTES_PER_SESSION = 150;
 const GOOGLE_ROUTES_CACHE_TTL_MS = 2 * 60 * 1000;
 const MAX_GOOGLE_ROUTES_CACHE_ENTRIES = 30;
 const GOOGLE_ROUTES_TIMEOUT_MS = 8000;
@@ -662,9 +667,11 @@ async function fetchGoogleRoute(
   origin: LatLng,
   destination: PlaceResult,
   signal?: AbortSignal,
+  heading?: number,
 ): Promise<RoutePlan> {
   if (!hasGoogleKey) throw new Error('Google Routes unavailable');
-  const key = directionsCacheKey(origin, destination);
+  const facing = heading == null ? undefined : Math.round(heading) % 360;
+  const key = `${directionsCacheKey(origin, destination)}@${facing == null ? '' : Math.round(facing / 45) % 8}`;
   const cached = googleRoutesCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.plan;
   if (cached) googleRoutesCache.delete(key);
@@ -695,7 +702,13 @@ async function fetchGoogleRoute(
           'X-Goog-FieldMask': GOOGLE_ROUTES_FIELDS,
         },
         body: JSON.stringify({
-          origin: waypoint(origin),
+          // Heading stops a mid-ride route from starting back the way we came.
+          origin: {
+            location: {
+              latLng: { latitude: origin.latitude, longitude: origin.longitude },
+              ...(facing == null ? {} : { heading: facing }),
+            },
+          },
           destination: waypoint(destination.coordinate),
           travelMode: 'TWO_WHEELER',
           routingPreference: 'TRAFFIC_AWARE',
@@ -846,10 +859,12 @@ export async function fetchRoute(
   origin: LatLng,
   destination: PlaceResult,
   signal?: AbortSignal,
+  /** Direction of travel, when rerouting on the move. */
+  heading?: number,
 ): Promise<RoutePlan> {
   if (hasGoogleKey) {
     try {
-      return await fetchGoogleRoute(origin, destination, signal);
+      return await fetchGoogleRoute(origin, destination, signal, heading);
     } catch (error) {
       // Only the caller's cancel stops here. A timeout is a failure and falls back.
       if (signal?.aborted) throw error;
@@ -943,7 +958,7 @@ export function offsetCoordinate(origin: LatLng, bearingDeg: number, meters: num
   return { latitude: toDeg(lat2), longitude: toDeg(lon2) };
 }
 
-function headingDeltaDegrees(a: number, b: number) {
+export function headingDeltaDegrees(a: number, b: number) {
   return Math.abs(((a - b + 540) % 360) - 180);
 }
 
@@ -981,6 +996,13 @@ export function projectRoute(
     const b = coordinates[i + 1];
     const segmentLength = distanceMeters(a, b);
     if (segmentLength <= 0) continue;
+    const from = options?.fromMeters ?? -Infinity;
+    const to = options?.toMeters ?? Infinity;
+    if (cumulative + segmentLength < from || cumulative > to) {
+      cumulative += segmentLength;
+      total += segmentLength;
+      continue;
+    }
 
     // Local equirectangular projection keeps the math cheap at city scale.
     const cosLat = Math.cos(((a.latitude + b.latitude) / 2) * Math.PI / 180);
@@ -990,7 +1012,11 @@ export function projectRoute(
     const py = current.latitude - a.latitude;
     const denominator = dx * dx + dy * dy;
     const rawRatio = denominator > 0 ? (px * dx + py * dy) / denominator : 0;
-    const ratio = Math.min(1, Math.max(0, rawRatio));
+    const ratio = Math.min(
+      1,
+      (to - cumulative) / segmentLength,
+      Math.max(0, (from - cumulative) / segmentLength, rawRatio),
+    );
 
     const projected = {
       latitude: a.latitude + (b.latitude - a.latitude) * ratio,
@@ -1006,6 +1032,9 @@ export function projectRoute(
     if (previousSegment != null) {
       const jump = Math.abs(i - previousSegment);
       if (jump > 3) score += Math.min(jump, 20) * 0.6;
+    }
+    if (options?.aroundMeters != null) {
+      score += Math.max(0, cumulative + segmentLength * ratio - options.aroundMeters) * 0.1;
     }
 
     if (score < bestScore) {

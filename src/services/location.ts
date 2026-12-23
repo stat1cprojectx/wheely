@@ -42,7 +42,8 @@ export function watchLocation(onLocation: (coord: LatLng) => void, onError?: (er
         {
           accuracy: Location.Accuracy.Highest,
           timeInterval: 1000,
-          distanceInterval: 5,
+          // Standing still must still report, or speed and zoom stay at their old values.
+          distanceInterval: 0,
         },
         (position) => onLocation(toLatLng(position)),
       );
