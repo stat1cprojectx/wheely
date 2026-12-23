@@ -47,6 +47,7 @@ type Props = {
   allowRotation?: boolean;
   northLocked?: boolean;
   snapped?: boolean;
+  coveredBottom?: number;
   onLongPress?: (coordinate: LatLng) => void;
   onMapTap?: (coordinate: LatLng, poiName?: string) => void;
   onUserGesture?: () => void;
@@ -76,6 +77,7 @@ export function GoogleMapView({
   allowRotation = false,
   northLocked = false,
   snapped = false,
+  coveredBottom = 0,
   onLongPress,
   onMapTap,
   onUserGesture,
@@ -83,6 +85,8 @@ export function GoogleMapView({
 }: Props) {
   const { colors, map, mode: themeMode } = useTheme();
   const mapRef = useRef<MapView | null>(null);
+  // A route that is already there when the map is created still needs framing.
+  const [mapReady, setMapReady] = useState(false);
   // The map's real zoom (pinch, route fit or follow camera), not the requested one.
   const [mapZoom, setMapZoom] = useState(NAV_ZOOM);
   const lastZoomReadRef = useRef(0);
@@ -113,7 +117,7 @@ export function GoogleMapView({
       edgePadding: { top: 130, right: 40, bottom: 150, left: 40 },
       animated: true,
     });
-  }, [mode, route]);
+  }, [coveredBottom, mapReady, mode, route]);
 
   useEffect(() => {
     if (mode !== 'complete') return;
@@ -123,7 +127,7 @@ export function GoogleMapView({
       edgePadding: { top: 140, right: 48, bottom: 170, left: 48 },
       animated: true,
     });
-  }, [current, destination, mode]);
+  }, [coveredBottom, current, destination, mapReady, mode]);
 
   useEffect(() => {
     if (mode !== 'active' || !follow || !current) return;
@@ -160,6 +164,8 @@ export function GoogleMapView({
 
   return (
     <MapView
+      onMapReady={() => setMapReady(true)}
+      mapPadding={{ top: 0, right: 0, bottom: coveredBottom, left: 0 }}
       ref={mapRef}
       provider={PROVIDER_GOOGLE}
       style={{ flex: 1 }}

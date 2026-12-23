@@ -37,6 +37,7 @@ type Props = {
   allowRotation?: boolean;
   northLocked?: boolean;
   snapped?: boolean;
+  coveredBottom?: number;
   onLongPress?: (coordinate: LatLng) => void;
   onMapTap?: (coordinate: LatLng, poiName?: string) => void;
   onUserGesture?: () => void;
@@ -122,6 +123,7 @@ export function MapLibreMap({
   allowRotation = false,
   northLocked = false,
   snapped = false,
+  coveredBottom = 0,
   onLongPress,
   onMapTap,
   onUserGesture,
@@ -202,17 +204,18 @@ export function MapLibreMap({
       bearing,
       pitch: 0,
       duration: 500,
+      padding: { top: 0, right: 0, bottom: coveredBottom, left: 0 },
     });
-  }, [current, follow, heading, mode, northLocked, recenterToken, styleLoaded]);
+  }, [coveredBottom, current, follow, heading, mode, northLocked, recenterToken, styleLoaded]);
 
   // Preview: frame the whole OSRM route before START.
   useEffect(() => {
     if (!styleLoaded || mode !== 'preview' || !routeBounds) return;
     cameraRef.current?.fitBounds(routeBounds, {
-      padding: { top: 130, right: 40, bottom: 150, left: 40 },
+      padding: { top: 130, right: 40, bottom: 150 + coveredBottom, left: 40 },
       duration: cameraDuration,
     });
-  }, [cameraDuration, mode, routeBounds, styleLoaded]);
+  }, [cameraDuration, coveredBottom, mode, routeBounds, styleLoaded]);
 
   // Complete: frame the destination pin and the road rider together.
   const completeBounds = useMemo(
@@ -225,10 +228,10 @@ export function MapLibreMap({
   useEffect(() => {
     if (!styleLoaded || mode !== 'complete' || !completeBounds) return;
     cameraRef.current?.fitBounds(completeBounds, {
-      padding: { top: 140, right: 48, bottom: 170, left: 48 },
+      padding: { top: 140, right: 48, bottom: 170 + coveredBottom, left: 48 },
       duration: cameraDuration,
     });
-  }, [cameraDuration, completeBounds, mode, styleLoaded]);
+  }, [cameraDuration, completeBounds, coveredBottom, mode, styleLoaded]);
 
   // Active: pitch/rotate and bias the center ahead so the road is visible.
   useEffect(() => {
@@ -241,8 +244,9 @@ export function MapLibreMap({
       bearing,
       pitch: NAV_PITCH,
       duration: cameraDuration,
+      padding: { top: 0, right: 0, bottom: coveredBottom, left: 0 },
     });
-  }, [cameraDuration, current, follow, heading, lookAheadMeters, mode, recenterToken, styleLoaded, zoom]);
+  }, [cameraDuration, coveredBottom, current, follow, heading, lookAheadMeters, mode, recenterToken, styleLoaded, zoom]);
 
   return (
     <View style={StyleSheet.absoluteFill}>
@@ -250,7 +254,7 @@ export function MapLibreMap({
         mapStyle={styleUrl}
         style={StyleSheet.absoluteFill}
         compass={false}
-        attributionPosition={{ bottom: 4, left: 4 }}
+        attributionPosition={{ bottom: coveredBottom + 4, left: 4 }}
         tintColor={colors.onSurfaceVariant}
         touchRotate={isActive || allowRotation}
         touchPitch={isActive}

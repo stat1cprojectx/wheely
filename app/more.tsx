@@ -6,6 +6,7 @@ import { BackDock } from '../src/components/BackDock';
 import { DestinationOverlay } from '../src/components/DestinationOverlay';
 import { MenuRow } from '../src/components/MenuRow';
 import { SavedPlaceMapPicker } from '../src/components/SavedPlaceMapPicker';
+import { SlideSwap } from '../src/components/SlideSwap';
 import { useFocusScope } from '../src/input/useFocusScope';
 import type { PlaceResult } from '../src/services/routing';
 import { storeSavedPlace, type SavedKind } from '../src/services/savedPlaces';
@@ -68,10 +69,15 @@ export default function MoreScreen() {
   });
 
   return (
-    <AppShell footer={editing ? null : <BackDock focus={focus} onBack={() => router.back()} />}>
-      <View style={{ flex: 1, gap: spacing.md, position: 'relative' }}>
+    <AppShell liftsIn footer={editing ? null : <BackDock focus={focus} onBack={() => router.back()} />}>
+      <SlideSwap
+        viewKey={!editing ? 'menu' : pickingOnMap ? 'map' : 'search'}
+        depth={!editing ? 0 : pickingOnMap ? 2 : 1}
+        background={colors.background}
+        style={{ flex: 1 }}
+      >
         {!editing && (
-          <>
+          <View style={{ flex: 1, gap: spacing.md }}>
             <MenuRow
               id="phone"
               focus={focus}
@@ -114,7 +120,7 @@ export default function MoreScreen() {
               trailingColor={colors.onSurfaceVariant}
               onPress={() => router.push('/settings')}
             />
-          </>
+          </View>
         )}
 
         {editing && !pickingOnMap && (
@@ -129,7 +135,7 @@ export default function MoreScreen() {
         {editing && pickingOnMap && (
           <SavedPlaceMapPicker kind={editing} onPick={savePlace} onCancel={() => setPickingOnMap(false)} />
         )}
-      </View>
+      </SlideSwap>
     </AppShell>
   );
 }

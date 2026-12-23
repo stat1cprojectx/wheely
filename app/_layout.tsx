@@ -5,13 +5,19 @@ import {
 import { GeistMono_500Medium, GeistMono_600SemiBold } from '@expo-google-fonts/geist-mono';
 import { Lexend_600SemiBold, Lexend_700Bold } from '@expo-google-fonts/lexend';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack } from 'expo-router/js-stack';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AppErrorBoundary } from '../src/components/AppErrorBoundary';
 import { CallHost } from '../src/components/CallHost';
 import { ControllerProvider } from '../src/input/ControllerProvider';
+import {
+  lockSlide,
+  moreFromBottom,
+  revealFromLeft,
+  transitionSpec,
+} from '../src/navigation/transitions';
 
 console.log('[Wheely] app/_layout module evaluated');
 
@@ -44,10 +50,18 @@ export default function RootLayout() {
     <AppErrorBoundary>
       <GestureHandlerRootView style={{ flex: 1 }}>
         <ControllerProvider>
-          <Stack screenOptions={{ headerShown: false, animation: 'fade' }}>
+          <Stack
+            screenListeners={{ transitionStart: lockSlide }}
+            screenOptions={{
+              headerShown: false,
+              gestureEnabled: false,
+              transitionSpec,
+              cardStyleInterpolator: revealFromLeft,
+            }}
+          >
             <Stack.Screen name="index" />
             <Stack.Screen name="navigation" />
-            <Stack.Screen name="more" />
+            <Stack.Screen name="more" options={{ cardStyleInterpolator: moreFromBottom, cardOverlayEnabled: true }} />
             <Stack.Screen name="contacts" />
             <Stack.Screen name="settings" />
             <Stack.Screen name="controller" />

@@ -9,10 +9,12 @@ import { DestinationOverlay } from '../src/components/DestinationOverlay';
 import { Dock } from '../src/components/Dock';
 import { Focusable } from '../src/components/Focusable';
 import { MapPickControls, mapPickOrder, useMapPick } from '../src/components/mapPick';
+import { MapBackdrop } from '../src/components/MapBackdrop';
 import { MapSurface } from '../src/components/MapSurface';
 import { MediaCard } from '../src/components/MediaCard';
 import { NavBanner } from '../src/components/NavBanner';
 import { RoutePreview } from '../src/components/RoutePreview';
+import { SlideSwap } from '../src/components/SlideSwap';
 import { useFocusScope, type FocusApi } from '../src/input/useFocusScope';
 import { adaptiveNavCamera } from '../src/services/camera';
 import { getCurrentLocation, watchLocation, type LatLng } from '../src/services/location';
@@ -211,26 +213,33 @@ export default function NavigationScreen() {
     setRerouteDismissed(false);
   }, []);
 
+  const leavingRef = useRef(false);
+  const [backdropHeight, setBackdropHeight] = useState(0);
+  const [windowHeight, setWindowHeight] = useState(0);
+  useEffect(() => () => {
+    if (!leavingRef.current) return;
+    clearDestination();
+    useNavigationStore.getState().clear();
+  }, [clearDestination]);
+
   const stopNavigation = useCallback(() => {
+    leavingRef.current = true;
     allowSystemBackRef.current = true;
     routeAbortRef.current?.abort();
     clearOffRoute();
     setSimulating(false);
-    clearDestination();
-    setSelectedDestination(null);
-    setOrigin(null);
-    setFinished(false);
-    useNavigationStore.getState().clear();
     router.back();
-  }, [clearDestination, clearOffRoute, router]);
+  }, [clearOffRoute, router]);
 
   const closeSearch = useCallback(() => {
+    // Nothing chosen yet: leave with the search still showing, not an empty preview.
+    if (!destinationChosen && phaseRef.current === 'preview') {
+      stopNavigation();
+      return;
+    }
     setSearch(null);
     setSaveAs(null);
     setInitialQuery('');
-    if (!destinationChosen && phaseRef.current === 'preview') {
-      stopNavigation();
-    }
   }, [destinationChosen, stopNavigation]);
 
   useEffect(() => () => {
@@ -927,6 +936,9 @@ export default function NavigationScreen() {
   const mapMode = phase === 'active' ? 'active' : complete ? 'complete' : isPreview ? 'preview' : 'idle';
   const mapTraveled = finished ? (route?.coordinates ?? []) : (projection?.traveled ?? []);
   const mapRemaining = finished ? [] : (projection?.remaining ?? []);
+  // The map reaches the bottom of the screen; telling it what the tiles cover
+  // keeps the rider and the framed route where they were.
+  const coveredBottom = windowHeight > 0 ? Math.max(0, Math.round(backdropHeight - windowHeight)) : 0;
   const previewDuration = finished ? (route?.durationSeconds ?? 0) : activeDuration;
   const previewDistance = finished ? (route?.distanceMeters ?? 0) : activeDistance;
   const routeEnd = route?.coordinates[route.coordinates.length - 1] ?? null;
@@ -937,54 +949,56 @@ export default function NavigationScreen() {
   return (
     <AppShell
       hostsCall={hasMediaSection}
+      hasMap
       footer={search ? null : <Dock focus={focus} onMore={openMore} />}
+      backdrop={
+        <View style={{ flex: 1 }} onLayout={(event) => setBackdropHeight(event.nativeEvent.layout.height)}>
+          <MapBackdrop coveredBottom={coveredBottom}>
+            <MapSurface
+              coveredBottom={coveredBottom}
+              mode={mapPickMode ? 'idle' : mapMode}
+              current={mapPickMode ? (current ?? riderPoint) : mapRider}
+              destination={mapPickMode ? null : (destinationPlace?.coordinate ?? null)}
+              pendingPin={mapPickMode ? pendingPin : null}
+              route={mapPickMode ? [] : route?.coordinates ?? []}
+              traveledRoute={mapPickMode ? [] : mapTraveled}
+              remainingRoute={mapPickMode ? [] : mapRemaining}
+              follow={follow && (mapPickMode || phase === 'active')}
+              heading={mapPickMode ? 0 : mapHeading}
+              cameraDuration={simulating ? 220 : 900}
+              recenterToken={recenterToken}
+              zoom={navCamera.zoom}
+              lookAheadMeters={navCamera.lookAheadMeters}
+              arrivedPin={complete}
+              allowRotation={mapPickMode}
+              northLocked={mapPickMode && northLocked}
+              snapped={onRoute}
+              onMapTap={mapPickMode ? handleTap : undefined}
+              onLongPress={mapPickMode ? handleLongPress : undefined}
+              onUserGesture={() => {
+                if (phase === 'active' || mapPickMode) setFollow(false);
+              }}
+              onRotationGesture={
+                mapPickMode && northLocked
+                  ? () => {
+                      setNorthLocked(false);
+                      setFollow(false);
+                    }
+                  : undefined
+              }
+            />
+          </MapBackdrop>
+        </View>
+      }
     >
-      <View style={{ flex: 1, minHeight: 0, flexDirection: 'column', gap: spacing.sm }}>
+      <View pointerEvents="box-none" style={{ flex: 1, minHeight: 0, flexDirection: 'column', gap: spacing.sm }}>
 
+        {/* The map's visible window: overlays sit here, the map itself is behind. */}
         <View
-          style={{
-            flex: 1,
-            minHeight: 280,
-            borderRadius: radius.xl,
-            overflow: 'hidden',
-            backgroundColor: colors.surfaceContainerLowest,
-            borderWidth: 1,
-            borderColor: colors.outlineVariant,
-          }}
+          pointerEvents="box-none"
+          onLayout={(event) => setWindowHeight(event.nativeEvent.layout.height)}
+          style={{ flex: 1, minHeight: 280 }}
         >
-          <MapSurface
-            mode={mapPickMode ? 'idle' : mapMode}
-            current={mapPickMode ? (current ?? riderPoint) : mapRider}
-            destination={mapPickMode ? null : (destinationPlace?.coordinate ?? null)}
-            pendingPin={mapPickMode ? pendingPin : null}
-            route={mapPickMode ? [] : route?.coordinates ?? []}
-            traveledRoute={mapPickMode ? [] : mapTraveled}
-            remainingRoute={mapPickMode ? [] : mapRemaining}
-            follow={follow && (mapPickMode || phase === 'active')}
-            heading={mapPickMode ? 0 : mapHeading}
-            cameraDuration={simulating ? 220 : 900}
-            recenterToken={recenterToken}
-            zoom={navCamera.zoom}
-            lookAheadMeters={navCamera.lookAheadMeters}
-            arrivedPin={complete}
-            allowRotation={mapPickMode}
-            northLocked={mapPickMode && northLocked}
-            snapped={onRoute}
-            onMapTap={mapPickMode ? handleTap : undefined}
-            onLongPress={mapPickMode ? handleLongPress : undefined}
-            onUserGesture={() => {
-              if (phase === 'active' || mapPickMode) setFollow(false);
-            }}
-            onRotationGesture={
-              mapPickMode && northLocked
-                ? () => {
-                    setNorthLocked(false);
-                    setFollow(false);
-                  }
-                : undefined
-            }
-          />
-
           {mapPickMode ? (
             <MapPickControls
               focus={focus}
@@ -1364,18 +1378,46 @@ export default function NavigationScreen() {
             </View>
           )}
 
-          {search && (
-            <DestinationOverlay
-              mode={search}
-              saveAs={saveAs}
-              initialQuery={initialQuery}
-              onClose={closeSearch}
-              onPick={search === 'origin' ? handlePickOrigin : handlePickDestination}
-              onPickCurrentLocation={search === 'origin' ? handlePickCurrentLocation : undefined}
-              onPickOnMap={search === 'destination' ? openMapPick : undefined}
-              autoFocus
-            />
-          )}
+          <SlideSwap
+            viewKey={search ? `search-${search}` : mapPickMode ? 'pick' : 'main'}
+            depth={search ? 1 : mapPickMode ? 2 : 0}
+            empty={!search}
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: -spacing.page,
+              right: -spacing.page,
+              bottom: -coveredBottom,
+              zIndex: 30,
+            }}
+          >
+            {search && (
+              <View style={{ flex: 1, backgroundColor: colors.background }}>
+                <View
+                  style={{
+                    flex: 1,
+                    marginHorizontal: spacing.page,
+                    marginBottom: coveredBottom,
+                    borderRadius: radius.xl,
+                    borderWidth: 1,
+                    borderColor: colors.outlineVariant,
+                    overflow: 'hidden',
+                  }}
+                >
+                  <DestinationOverlay
+                    mode={search}
+                    saveAs={saveAs}
+                    initialQuery={initialQuery}
+                    onClose={closeSearch}
+                    onPick={search === 'origin' ? handlePickOrigin : handlePickDestination}
+                    onPickCurrentLocation={search === 'origin' ? handlePickCurrentLocation : undefined}
+                    onPickOnMap={search === 'destination' ? openMapPick : undefined}
+                    autoFocus
+                  />
+                </View>
+              </View>
+            )}
+          </SlideSwap>
         </View>
 
         {hasMediaSection && (

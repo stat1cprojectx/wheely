@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusScope } from '../input/useFocusScope';
 import { getCurrentLocation, watchLocation, type LatLng } from '../services/location';
 import type { PlaceResult } from '../services/routing';
 import { PIN_LABEL, type SavedKind } from '../services/savedPlaces';
 import { useNavigationStore } from '../store/navigationStore';
-import { radius, useTheme } from '../theme/tokens';
+import { spacing } from '../theme/tokens';
+import { MapBackdrop } from './MapBackdrop';
 import { MapPickControls, mapPickOrder, useMapPick } from './mapPick';
 import { MapSurface } from './MapSurface';
 
@@ -20,7 +22,9 @@ type Props = {
  * camera state, so a ride running underneath is not touched.
  */
 export function SavedPlaceMapPicker({ kind, onPick, onCancel }: Props) {
-  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  // The map runs to the screen edges, past the page padding around the controls.
+  const coveredBottom = spacing.page + insets.bottom;
   const [current, setCurrent] = useState<LatLng | null>(() => useNavigationStore.getState().current);
   const [follow, setFollow] = useState(true);
   const [northLocked, setNorthLocked] = useState(false);
@@ -88,37 +92,33 @@ export function SavedPlaceMapPicker({ kind, onPick, onCancel }: Props) {
   });
 
   return (
-    <View
-      style={{
-        flex: 1,
-        borderRadius: radius.xl,
-        overflow: 'hidden',
-        backgroundColor: colors.surfaceContainerLowest,
-        borderWidth: 1,
-        borderColor: colors.outlineVariant,
-      }}
-    >
-      <MapSurface
-        mode="idle"
-        current={current}
-        pendingPin={pick.pendingPin}
-        follow={follow}
-        heading={0}
-        recenterToken={recenterToken}
-        allowRotation
-        northLocked={northLocked}
-        onMapTap={pick.handleTap}
-        onLongPress={pick.handleLongPress}
-        onUserGesture={() => setFollow(false)}
-        onRotationGesture={
-          northLocked
-            ? () => {
-                setNorthLocked(false);
-                setFollow(false);
-              }
-            : undefined
-        }
-      />
+    <View style={{ flex: 1 }}>
+      <View style={{ position: 'absolute', top: 0, left: -spacing.page, right: -spacing.page, bottom: -coveredBottom }}>
+        <MapBackdrop coveredBottom={coveredBottom}>
+          <MapSurface
+            mode="idle"
+            coveredBottom={coveredBottom}
+            current={current}
+            pendingPin={pick.pendingPin}
+            follow={follow}
+            heading={0}
+            recenterToken={recenterToken}
+            allowRotation
+            northLocked={northLocked}
+            onMapTap={pick.handleTap}
+            onLongPress={pick.handleLongPress}
+            onUserGesture={() => setFollow(false)}
+            onRotationGesture={
+              northLocked
+                ? () => {
+                    setNorthLocked(false);
+                    setFollow(false);
+                  }
+                : undefined
+            }
+          />
+        </MapBackdrop>
+      </View>
       <MapPickControls
         focus={scope}
         pendingPin={pick.pendingPin}

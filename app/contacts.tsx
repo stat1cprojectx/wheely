@@ -5,6 +5,7 @@ import { AppShell } from '../src/components/AppShell';
 import { BackDock } from '../src/components/BackDock';
 import { ContactPicker } from '../src/components/ContactPicker';
 import { MenuRow, type MenuRowProps } from '../src/components/MenuRow';
+import { SlideSwap } from '../src/components/SlideSwap';
 import { useFocusScope } from '../src/input/useFocusScope';
 import { dialContact } from '../src/services/calls';
 import { MAX_FAVOURITES, useAppStore } from '../src/store/appStore';
@@ -197,6 +198,12 @@ export default function ContactsScreen() {
 
   return (
     <AppShell footer={picking ? null : <BackDock focus={focus} onBack={back} />}>
+      <SlideSwap
+        viewKey={picking ? 'picker' : 'list'}
+        depth={picking ? 1 : 0}
+        background={colors.background}
+        style={{ flex: 1 }}
+      >
       {picking ? (
         <ContactPicker
           title={PICKER_TITLE[picking.kind]}
@@ -225,6 +232,7 @@ export default function ContactsScreen() {
           </ScrollView>
         </View>
       )}
+      </SlideSwap>
     </AppShell>
   );
 }

@@ -1,6 +1,7 @@
 import { View } from 'react-native';
 import { hasGoogleKey } from '../config/maps';
 import { isExpoGo } from '../config/runtime';
+import { useAfterSlide } from '../navigation/useSlides';
 import type { LatLng } from '../services/location';
 import { RealMap } from './RealMap';
 
@@ -22,6 +23,8 @@ type Props = {
   allowRotation?: boolean;
   northLocked?: boolean;
   snapped?: boolean;
+  /** Bottom strip hidden by floating tiles; the camera centres above it. */
+  coveredBottom?: number;
   onLongPress?: (coordinate: LatLng) => void;
   onMapTap?: (coordinate: LatLng, poiName?: string) => void;
   onUserGesture?: () => void;
@@ -62,11 +65,14 @@ export function MapSurface({
   allowRotation,
   northLocked,
   snapped,
+  coveredBottom,
   onLongPress,
   onMapTap,
   onUserGesture,
   onRotationGesture,
 }: Props) {
+  // Creating a map stalls the screen, so it waits for the slide to finish.
+  const ready = useAfterSlide();
   const common = {
     mode,
     current,
@@ -85,6 +91,7 @@ export function MapSurface({
     allowRotation,
     northLocked,
     snapped,
+    coveredBottom,
     onLongPress,
     onMapTap,
     onUserGesture,
@@ -93,7 +100,7 @@ export function MapSurface({
 
   return (
     <View style={{ position: 'absolute', inset: 0 }}>
-      {hasGoogleKey ? (
+      {!ready ? null : hasGoogleKey ? (
         <GoogleNative {...common} />
       ) : mapLibre ? (
         <mapLibre.MapLibreMap {...common} />

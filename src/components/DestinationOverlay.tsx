@@ -2,6 +2,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useFocusScope } from '../input/useFocusScope';
+import { SLIDE_MS } from '../navigation/transitions';
 import { useAppStore, type SavedPlace } from '../store/appStore';
 import { isAbortError, searchPlaces, type PlaceResult } from '../services/routing';
 import { getCurrentLocation, type LatLng } from '../services/location';
@@ -256,23 +257,24 @@ export function DestinationOverlay({
   useEffect(() => {
     if (!autoFocus || didAutoFocusRef.current) return;
     didAutoFocusRef.current = true;
-    // Expo Go Android: initial auto-focus can show cursor/keyboard while text
+    // Expo Go Android: the first focus can show cursor/keyboard while text
     // still isn't routed into the input. Reproduce the manual workaround of
-    // tapping away then back into the search field.
-    let second: ReturnType<typeof setTimeout> | undefined;
-    const first = setTimeout(() => {
-      inputRef.current?.blur();
-      setTextEditing(false);
-      second = setTimeout(() => {
-        scopeFocusRef.current('dest-search');
-        setTextEditing(true);
-        inputRef.current?.focus();
-      }, 100);
-    }, 220);
-    return () => {
-      clearTimeout(first);
-      if (second) clearTimeout(second);
+    // tapping away then back into the search field. It all waits for the slide,
+    // as a keyboard opening mid-way resizes the screen and stutters it.
+    const focusInput = () => {
+      scopeFocusRef.current('dest-search');
+      setTextEditing(true);
+      inputRef.current?.focus();
     };
+    const timers = [
+      setTimeout(focusInput, SLIDE_MS + 50),
+      setTimeout(() => {
+        inputRef.current?.blur();
+        setTextEditing(false);
+      }, SLIDE_MS + 270),
+      setTimeout(focusInput, SLIDE_MS + 370),
+    ];
+    return () => timers.forEach(clearTimeout);
   }, [autoFocus, setTextEditing]);
 
   const searchFocused = scope.isFocused('dest-search');
@@ -332,7 +334,6 @@ export function DestinationOverlay({
             value={query}
             onChangeText={setQuery}
             returnKeyType="search"
-            autoFocus={autoFocus}
             showSoftInputOnFocus
             autoCorrect={false}
             autoCapitalize="none"

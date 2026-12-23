@@ -1,5 +1,5 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import MapView, { Circle, Marker, Polyline, UrlTile, type Region } from 'react-native-maps';
 import { accuracyHaloRadius, angleFromNorth } from '../services/camera';
@@ -28,6 +28,7 @@ type Props = {
   allowRotation?: boolean;
   northLocked?: boolean;
   snapped?: boolean;
+  coveredBottom?: number;
   onLongPress?: (coordinate: LatLng) => void;
   onMapTap?: (coordinate: LatLng, poiName?: string) => void;
   onUserGesture?: () => void;
@@ -69,6 +70,7 @@ export function RealMap({
   allowRotation = false,
   northLocked = false,
   snapped = false,
+  coveredBottom = 0,
   onLongPress,
   onMapTap,
   onUserGesture,
@@ -76,6 +78,8 @@ export function RealMap({
 }: Props) {
   const { colors, map, mode: themeMode } = useTheme();
   const mapRef = useRef<MapView | null>(null);
+  // A route that is already there when the map is created still needs framing.
+  const [mapReady, setMapReady] = useState(false);
   // Keyless OpenStreetMap.de raster tiles: Expo Go fallback (MapLibre needs a dev build).
   const tileUrl = 'https://tile.openstreetmap.de/{z}/{x}/{y}.png';
 
@@ -96,7 +100,7 @@ export function RealMap({
       edgePadding: { top: 130, right: 40, bottom: 150, left: 40 },
       animated: true,
     });
-  }, [mode, route]);
+  }, [coveredBottom, mapReady, mode, route]);
 
   // Complete: frame the destination pin and the road rider position so the
   // last-mile gap is visible.
@@ -108,7 +112,7 @@ export function RealMap({
       edgePadding: { top: 140, right: 48, bottom: 170, left: 48 },
       animated: true,
     });
-  }, [current, destination, mode]);
+  }, [coveredBottom, current, destination, mapReady, mode]);
 
   // Active: smooth native camera lock — GPS heading becomes map bearing,
   // the camera is pitched, and its center is biased ahead of the rider so the
@@ -145,6 +149,8 @@ export function RealMap({
   return (
     <View style={StyleSheet.absoluteFill}>
       <MapView
+      onMapReady={() => setMapReady(true)}
+      mapPadding={{ top: 0, right: 0, bottom: coveredBottom, left: 0 }}
         ref={(ref) => {
           mapRef.current = ref;
         }}
@@ -248,7 +254,7 @@ export function RealMap({
           />
         )}
       </MapView>
-      <View pointerEvents="none" style={{ position: 'absolute', left: 4, bottom: 2, zIndex: 2 }}>
+      <View pointerEvents="none" style={{ position: 'absolute', left: 4, bottom: coveredBottom + 2, zIndex: 2 }}>
         <Text style={{ color: colors.onSurfaceVariant, fontSize: 8, opacity: 0.55 }}>
           © OpenStreetMap contributors
         </Text>

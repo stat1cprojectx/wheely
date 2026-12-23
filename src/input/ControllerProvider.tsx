@@ -11,6 +11,7 @@ import React, {
   type ReactNode,
 } from 'react';
 import { isExpoGo as detectExpoGo } from '../config/runtime';
+import { slideLocked } from '../navigation/transitions';
 import { callInputBlocked, isCallLive, useCallStore, type CallFocus } from '../store/callStore';
 import type { ButtonEvent, ScopeRef } from './types';
 
@@ -107,6 +108,7 @@ export function ControllerProvider({ children }: { children: ReactNode }) {
 
     // A double press must not answer then hang up, or hang up then act on the screen.
     if (callInputBlocked()) return;
+    if (!onCall && slideLocked()) return;
 
     // A live call is handled here, so it behaves the same on every screen.
     // Ringing takes all buttons; once answered, Hang up joins the screen's order.
