@@ -5,6 +5,7 @@ import {
 import { GeistMono_500Medium, GeistMono_600SemiBold } from '@expo-google-fonts/geist-mono';
 import { Lexend_600SemiBold, Lexend_700Bold } from '@expo-google-fonts/lexend';
 import { useFonts } from 'expo-font';
+import { useKeepAwake } from 'expo-keep-awake';
 import { Stack } from 'expo-router/js-stack';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
@@ -27,6 +28,8 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
   console.log('[Wheely] RootLayout render');
+  // A dashboard stays lit: the screen never times out while Wheely is in front.
+  useKeepAwake();
   const [fontsLoaded, fontError] = useFonts({
     Lexend_600SemiBold,
     Lexend_700Bold,

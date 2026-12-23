@@ -12,9 +12,9 @@ Short handoff for Wheely.
 ## Tech stack & build setup
 - Expo SDK 58.1.4, React Native 0.88.2, React 19.3.0, Expo Router, TypeScript.
 - Zustand + AsyncStorage for state/saved places; `react-native-maps` with Google (what the rider tests, whenever the key is set), `@maplibre/maplibre-react-native` (keyless dev build), `react-native-svg`, `@expo/vector-icons`, Google fonts.
-- Dev environment: GitHub Codespace; test on an Android phone with Expo Go via `npm run go:tunnel` (`npx expo login --no-browser` first). `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set in the Codespace environment; the key needs Routes API and Places API (New).
+- Dev environment: GitHub Codespace. The rider's phone runs the EAS development build (`npx expo start --dev-client --tunnel`); Expo Go (`npm run go:tunnel`, after `npx expo login --no-browser`) still works for UI but cannot read the bike buttons. `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set in the Codespace environment; the key needs Routes API, Places API (New) and Maps SDK for Android.
 - Design tokens: `design/DESIGN.md` (dark/light palettes, 4/8/12/16/24px spacing, Lexend / Atkinson Hyperlegible / Geist Mono, unified-curve radii).
-- Commands: `npm start` / `npm run go` for Expo Go UI; `npm run android` dev build required for BLE HID; `npm run typecheck`; `npx expo export --platform android`.
+- Commands: `npm start` / `npm run go`; `npm run typecheck`; `npx eas-cli build -p android --profile development|preview` for native builds (ask first); `npx expo export --platform android`.
 - Input: `expo-key-event` → `src/input/keyMap.ts` → `src/input/ControllerProvider.tsx`; focus scopes via `src/input/useFocusScope.ts`; on-screen test pad for Expo Go.
 - Bike buttons (Honda H'ness, `HONDA BTU`, custom BLE GATT, not a keyboard): local `modules/wheely-bike-buttons` (Kotlin, dev build only) subscribes to characteristic `6C060578-D1D9-460A-B86F-EB97F01B2227` in service `8536E103-6771-4D4B-9702-287CB5E1340F` and writes nothing else; `src/input/BikeBridge.tsx` + `bikeButtons.ts` map Up `01`, Down `02`, Right `04`=Enter, Left `03`=Back. Rider-confirmed with nRF Connect: Down hold `07` mute, Left hold `08` menu, Right hold `0A` bike mode (buttons stop reaching the phone), Left hold there `09` back; no value on Up hold.
   - The bike forgets the button setup at ignition-off. RoadSync must run once after ignition-on (then force-stop or uninstall it, or it narrates every press); values keep arriving without it until ignition-off.
@@ -70,16 +70,17 @@ Short handoff for Wheely.
 - Rider approved the one-line ride bar, PLAY SONGS button, the media card and the same-size call card on preview/ride/arrived.
 - Rider said the screen transitions are fine for now (high refresh rate idea dropped).
 - Rider approved the in-ride call card, its green/red wash, and Call someone? (contacts, favourites, calling). Rider-confirmed: calls on the main menu, route preview (single card) and the other screens tested.
-- Awaiting device check (`559e619`): Update Home/Work by search and map (also during a ride), the normal destination map pick (its code moved to `mapPick.tsx`), the full-width More button, Up/Down order without Ask AI, and IGNORE while off-route.
+- Rider-confirmed: Update Home/Work (also during a ride, which keeps running), destination map pick, and the light theme.
 - Also awaiting device check: Routes API two-wheeler alignment, zoom-based route width and border, and the route notice.
 - Known, not fixed: `LOCAL_ROAD_PATTERN` in `routing.ts` treats roads named "Dr ..." as local drives, and U-turns (`UTURN_*`) aren't counted as intersections.
 - Legs sharing the same stretch of road still render as one line.
 - Dev build needed for the full dark/light OpenFreeMap map, `expo-speech-recognition`, and the local Bluetooth SCO helper: run `npm run android` once; Expo Go uses Google when keyed (otherwise the light-only `RealMap` fallback) and shows a "Voice search requires a dev build" voice row (stale dev clients show "Rebuild app to enable voice"). Native availability is checked via `requireOptionalNativeModule` in `src/config/runtime.ts` so `expo-speech-recognition` JS is never loaded without its native module; after JS fixes, reload Metro/Expo Go to clear the red box.
-- Still unconfirmed: light-theme pass of the newest screens, and 2-press Back from active/arrived.
+- Still unconfirmed: 2-press Back from active/arrived.
 - First EAS dev build (`eas.json` profile `development`, project `@stat1c/wheely`) works on the rider's phone. `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set in the EAS `development` environment and `app.config.js` puts it in the manifest. Rebuild only for native or app-config changes (`npx eas-cli build -p android --profile development`); for JS, run `npx expo start --dev-client --tunnel` and check More → Settings → Controller.
 - Rider-confirmed on the dev build (RoadSync run once, then turned off): bike buttons drive screens, preview, START, Back, Enter and voice search. Status text did not stay on "Listening" (cause unknown; a press now sets it).
-- The screen is kept on while a ride is active (`expo-keep-awake`). For road tests use the standalone `preview` profile (JS bundled, no Codespace needed; not built yet).
+- Rider-confirmed: the screen stays on whenever Wheely is in the foreground (`useKeepAwake` in `app/_layout.tsx`; a dashboard replacement, rider's choice). Road tests use the standalone `preview` profile (JS bundled, no Codespace needed; JS changes need a new build).
 - Awaiting device check: START from a chosen origin, IGNORE while off-route (needs a real off-route ride).
+- Next: outdoor ride test on the `preview` build (buttons while moving, road snapping, turn banner, FOLLOW / IGNORE, audio through headset), then stage 2 (Wheely sets up the bike buttons itself).
 - Dev-build items not yet tested: BLE HID keyboard remotes, Bluetooth mic routing.
 - Validate road snapping, flat-arrow pitch, traveled-route graying, pause/resume, recenter/north-lock, off-route FOLLOW/IGNORE, and the arrived → search → back loop with desk compass + Simulate Ride; true GPS course/road alignment needs an outdoor ride test.
 - Destination/origin search on `/navigation` intentionally shows only the search field, voice row, close button, current-location option (origin only), Home/Work shortcuts (hidden while saving Home or Work), and results — no dock, recent media, or More. If initial typing regresses on Expo Go, re-check the blur/refocus timing in `DestinationOverlay.tsx`.

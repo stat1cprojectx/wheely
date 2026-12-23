@@ -1,5 +1,4 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Text, View } from 'react-native';
@@ -732,15 +731,6 @@ export default function NavigationScreen() {
     setPhase('preview');
     setFollow(false);
   }, [clearOffRoute, projection, setFollow]);
-
-  // The phone is on a mount: keep the screen on until the ride is over.
-  useEffect(() => {
-    if (phase !== 'active') return;
-    activateKeepAwakeAsync('ride').catch(() => undefined);
-    return () => {
-      deactivateKeepAwake('ride').catch(() => undefined);
-    };
-  }, [phase]);
 
   // During a ride the media card becomes the call card.
   const rideScreen = (phase === 'active' || complete) && !search && !mapPickMode;
