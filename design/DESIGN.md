@@ -209,7 +209,7 @@ motion:
 
 ## Voice & Content Strategy
 
-- **Icon-First Dock:** Primary dock triggers (`Ask AI` and `More`) use large, unmistakable icons without small text labels.
+- **Dock:** A single full-width `More` button (icon + label), edge-aligned with the cards above it.
 - **Elementary Color Semantics:** Blue/Light Blue for primary actions & active routes, Green for "Where to?" destination search & phone calls, Yellow for Home/ETA highlights, Red for Stop navigation.
 
 ## Components

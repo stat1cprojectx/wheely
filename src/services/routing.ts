@@ -678,6 +678,9 @@ async function fetchGoogleRoute(
     throw new Error('Google Routes session limit reached');
   }
 
+  // A cancelled request must not be handed to the next caller for the same trip.
+  signal?.addEventListener('abort', () => googleRoutesInFlight.delete(key), { once: true });
+
   const request = (async () => {
     const waypoint = ({ latitude, longitude }: LatLng) => ({ location: { latLng: { latitude, longitude } } });
     const timeout = withTimeout(signal, GOOGLE_ROUTES_TIMEOUT_MS);
@@ -848,7 +851,8 @@ export async function fetchRoute(
     try {
       return await fetchGoogleRoute(origin, destination, signal);
     } catch (error) {
-      if (isAbortError(error) || signal?.aborted) throw error;
+      // Only the caller's cancel stops here. A timeout is a failure and falls back.
+      if (signal?.aborted) throw error;
       // Fall back to OSRM; the UI labels it as a backup route.
       console.warn('[Wheely] Google route failed, using OSRM:', error instanceof Error ? error.message : error);
     }

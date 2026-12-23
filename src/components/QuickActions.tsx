@@ -59,7 +59,7 @@ export function QuickActions({
     },
     {
       id: 'work',
-      label: 'Office',
+      label: 'Work',
       subtitle: workSubtitle,
       mono: true,
       icon: 'work',

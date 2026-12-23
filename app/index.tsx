@@ -16,7 +16,7 @@ const TRACKS = [
   { title: 'Nightcall', artist: 'Kavinsky • OutRun' },
 ];
 
-const ORDER = ['where-to', 'home', 'work', 'call', 'prev', 'play', 'next', 'ask-ai', 'more'];
+const ORDER = ['where-to', 'home', 'work', 'call', 'prev', 'play', 'next', 'more'];
 
 export default function LandingScreen() {
   const router = useRouter();
@@ -24,7 +24,6 @@ export default function LandingScreen() {
   const homePlace = useAppStore((s) => s.homePlace);
   const workPlace = useAppStore((s) => s.workPlace);
   const setDestination = useAppStore((s) => s.setDestination);
-  const [showAi, setShowAi] = useState(false);
   const [showCall, setShowCall] = useState(false);
   const [playing, setPlaying] = useState(true);
   const [trackIndex, setTrackIndex] = useState(0);
@@ -34,7 +33,6 @@ export default function LandingScreen() {
   // All destination search, map picking, preview, and riding live on
   // /navigation; landing stays a clean stacked menu of shortcuts, media, and dock.
   const openSearch = (initialQuery?: string, saveAs?: 'home' | 'work') => {
-    setShowAi(false);
     setShowCall(false);
     router.push({
       pathname: '/navigation',
@@ -56,7 +54,6 @@ export default function LandingScreen() {
       latitude: place.latitude,
       longitude: place.longitude,
     });
-    setShowAi(false);
     setShowCall(false);
     router.push({
       pathname: '/navigation',
@@ -70,8 +67,7 @@ export default function LandingScreen() {
   };
 
   const openMore = () => {
-    // Close overlays first: their higher-priority focus scope would steal More's buttons.
-    setShowAi(false);
+    // Close the call first: its higher-priority focus scope would steal More's buttons.
     setShowCall(false);
     router.push('/more');
   };
@@ -90,7 +86,6 @@ export default function LandingScreen() {
         case 'prev': prevTrack(); return;
         case 'play': setPlaying((v) => !v); return;
         case 'next': nextTrack(); return;
-        case 'ask-ai': setShowAi((v) => !v); return;
         case 'more': openMore(); return;
       }
     },
@@ -99,17 +94,13 @@ export default function LandingScreen() {
         setShowCall(false);
         return true;
       }
-      if (showAi) {
-        setShowAi(false);
-        return true;
-      }
       return true;
     },
   });
 
   return (
     <AppShell
-      footer={<Dock focus={focus} onAskAi={() => setShowAi((v) => !v)} onMore={openMore} />}
+      footer={<Dock focus={focus} onMore={openMore} />}
     >
       <View style={{ flex: 1, minHeight: 0, flexDirection: 'column', gap: spacing.sm }}>
         <QuickActions
@@ -134,7 +125,7 @@ export default function LandingScreen() {
           />
         </View>
 
-        {(showAi || showCall) && (
+        {showCall && (
           <View
             style={{
               position: 'absolute',
@@ -146,23 +137,16 @@ export default function LandingScreen() {
               pointerEvents: 'box-none',
             }}
           >
-            {showCall ? (
-              <AiOverlay
-                scopeId="call-overlay"
-                closeId="call-end"
-                closeLabel="End call"
-                title="Calling Alex…"
-                prompt="Intercom • Hands-free"
-                icon="call"
-                accent={colors.success}
-                onClose={() => setShowCall(false)}
-              />
-            ) : (
-              <AiOverlay
-                onClose={() => setShowAi(false)}
-                prompt="Ask for coffee, traffic, or messages"
-              />
-            )}
+            <AiOverlay
+              scopeId="call-overlay"
+              closeId="call-end"
+              closeLabel="End call"
+              title="Calling Alex…"
+              prompt="Intercom • Hands-free"
+              icon="call"
+              accent={colors.success}
+              onClose={() => setShowCall(false)}
+            />
           </View>
         )}
       </View>

@@ -1,63 +1,37 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { View } from 'react-native';
+import { Text } from 'react-native';
 import type { FocusApi } from '../input/useFocusScope';
-import { radius, spacing, useTheme } from '../theme/tokens';
+import { radius, spacing, type, useTheme } from '../theme/tokens';
 import { Focusable } from './Focusable';
 
 type Props = {
   focus: FocusApi;
-  onAskAi: () => void;
   onMore: () => void;
 };
 
-export function Dock({ focus, onAskAi, onMore }: Props) {
+/** Full-width More button, edge-aligned with the cards above it. */
+export function Dock({ focus, onMore }: Props) {
   const { colors } = useTheme();
 
   return (
-    <View
+    <Focusable
+      id="more"
+      focus={focus}
+      onPress={onMore}
+      accessibilityLabel="More"
+      radius={radius.xl}
       style={{
-        borderRadius: radius.lg,
-        backgroundColor: colors.surfaceContainerLow,
-        borderWidth: 1,
-        borderColor: colors.outlineVariant,
-        padding: spacing.sm,
+        minHeight: 64,
         flexDirection: 'row',
-        gap: spacing.sm,
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: spacing.md,
+        backgroundColor: colors.surfaceContainer,
+        borderColor: colors.outlineVariant,
       }}
     >
-      <Focusable
-        id="ask-ai"
-        focus={focus}
-        onPress={onAskAi}
-        accessibilityLabel="Ask AI"
-        style={{
-          flex: 1,
-          minHeight: 56,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: colors.primary,
-          borderColor: colors.primary,
-        }}
-      >
-        <MaterialIcons name="auto-awesome" size={30} color={colors.onPrimary} />
-      </Focusable>
-
-      <Focusable
-        id="more"
-        focus={focus}
-        onPress={onMore}
-        accessibilityLabel="More"
-        style={{
-          flex: 1,
-          minHeight: 56,
-          alignItems: 'center',
-          justifyContent: 'center',
-          backgroundColor: colors.surfaceContainerHigh,
-          borderColor: colors.outlineVariant,
-        }}
-      >
-        <MaterialIcons name="more-horiz" size={30} color={colors.onSurface} />
-      </Focusable>
-    </View>
+      <MaterialIcons name="more-horiz" size={30} color={colors.onSurface} />
+      <Text style={[type.titleLg, { color: colors.onSurface }]}>More</Text>
+    </Focusable>
   );
 }

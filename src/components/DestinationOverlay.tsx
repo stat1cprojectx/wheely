@@ -5,6 +5,7 @@ import { useFocusScope } from '../input/useFocusScope';
 import { useAppStore, type SavedPlace } from '../store/appStore';
 import { isAbortError, searchPlaces, type PlaceResult } from '../services/routing';
 import { getCurrentLocation, type LatLng } from '../services/location';
+import { savedLabel } from '../services/savedPlaces';
 import { useVoiceSearch } from '../services/voiceSearch';
 import { radius, spacing, type, useTheme } from '../theme/tokens';
 import { Focusable } from './Focusable';
@@ -130,12 +131,15 @@ export function DestinationOverlay({
   // Show saved shortcuts only when not actively typing a search.
   const showSaved = query.trim().length === 0;
   const showPickOnMap = showSaved && !!onPickOnMap;
+  // While changing Home or Work, offering either as the answer would only copy it.
+  const showShortcuts = showSaved && !saveAs;
+  const mapLabel = saveAs ? `Set ${savedLabel(saveAs)} on map` : 'Select destination on map';
   const order = [
     'dest-search',
     'dest-voice',
     ...(onPickCurrentLocation ? ['dest-current'] : []),
     ...(showPickOnMap ? ['dest-pick-map'] : []),
-    ...(showSaved ? savedItems.map((i) => i.id) : []),
+    ...(showShortcuts ? savedItems.map((i) => i.id) : []),
     ...results.map((r) => `res-${r.id}`),
     'dest-close',
   ];
@@ -204,7 +208,7 @@ export function DestinationOverlay({
             coordinate: { latitude: saved.place.latitude, longitude: saved.place.longitude },
           });
         } else {
-          setQuery(saveAs === saved.label.toLowerCase() ? '' : saved.label);
+          setQuery(saved.label);
           inputRef.current?.focus();
         }
         return;
@@ -485,7 +489,7 @@ export function DestinationOverlay({
                 setTextEditing(false);
                 onPickOnMap();
               }}
-              accessibilityLabel="Select destination on map"
+              accessibilityLabel={mapLabel}
               style={{
                 minHeight: 56,
                 flexDirection: 'row',
@@ -499,7 +503,7 @@ export function DestinationOverlay({
             >
               <MaterialIcons name="map" size={20} color={colors.error} />
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={[type.labelLg, { color: colors.onSurface }]}>Select destination on map</Text>
+                <Text style={[type.labelLg, { color: colors.onSurface }]}>{mapLabel}</Text>
                 <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
                   Long press anywhere, then confirm
                 </Text>
@@ -507,7 +511,7 @@ export function DestinationOverlay({
             </Focusable>
           )}
 
-          {showSaved && (
+          {showShortcuts && (
             <View style={{ flexDirection: 'row', gap: spacing.xs }}>
               {savedItems.map((item) => (
                 <Focusable
@@ -537,7 +541,7 @@ export function DestinationOverlay({
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={[type.labelLg, { color: colors.onSurface }]}>{item.label}</Text>
                     <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
-                      {item.place?.name ?? (saveAs === item.label.toLowerCase() ? 'Search to save' : 'Not set')}
+                      {item.place?.name ?? 'Not set'}
                     </Text>
                   </View>
                 </Focusable>

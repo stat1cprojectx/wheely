@@ -2,11 +2,11 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Text, View } from 'react-native';
-import { AiOverlay } from '../src/components/AiOverlay';
 import { AppShell } from '../src/components/AppShell';
 import { DestinationOverlay } from '../src/components/DestinationOverlay';
 import { Dock } from '../src/components/Dock';
 import { Focusable } from '../src/components/Focusable';
+import { MapPickControls, mapPickOrder, useMapPick } from '../src/components/mapPick';
 import { MapSurface } from '../src/components/MapSurface';
 import { MediaCard } from '../src/components/MediaCard';
 import { NavBanner } from '../src/components/NavBanner';
@@ -22,7 +22,6 @@ import {
   formatDuration,
   formatEta,
   formatSpeed,
-  identifyMapPlace,
   isAbortError,
   projectRoute,
   reverseGeocodePoint,
@@ -30,6 +29,7 @@ import {
   type PlaceResult,
   type RoutePlan,
 } from '../src/services/routing';
+import { PIN_LABEL, storeSavedPlace } from '../src/services/savedPlaces';
 import { createRouteSampler, SIMULATION_SPEED_MPS } from '../src/services/simulation';
 import { useAppStore } from '../src/store/appStore';
 import { useNavigationStore } from '../src/store/navigationStore';
@@ -38,13 +38,12 @@ import { radius, spacing, type, useTheme } from '../src/theme/tokens';
 type Phase = 'preview' | 'active' | 'complete';
 type SearchKind = 'origin' | 'destination';
 
-const PREVIEW_ORDER = ['change-origin', 'change-destination', 'start', 'play', 'ask-ai', 'more'];
-const ACTIVE_ORDER = ['exit', 'voice', 'simulate', 'prev', 'play', 'next', 'ask-ai', 'more'];
-const ACTIVE_UNFOLLOW_ORDER = ['recenter', 'exit', 'voice', 'simulate', 'prev', 'play', 'next', 'ask-ai', 'more'];
+const PREVIEW_ORDER = ['change-origin', 'change-destination', 'start', 'play', 'more'];
+const ACTIVE_ORDER = ['exit', 'voice', 'simulate', 'prev', 'play', 'next', 'more'];
+const ACTIVE_UNFOLLOW_ORDER = ['recenter', 'exit', 'voice', 'simulate', 'prev', 'play', 'next', 'more'];
 const ACTIVE_REROUTE_ORDER = ['reroute-follow', 'reroute-ignore', ...ACTIVE_ORDER];
 const ACTIVE_UNFOLLOW_REROUTE_ORDER = ['reroute-follow', 'reroute-ignore', ...ACTIVE_UNFOLLOW_ORDER];
-const COMPLETE_ORDER = ['ive-arrived', 'search-again', 'ask-ai', 'more'];
-const PICK_ORDER = ['pick-confirm', 'pick-again', 'pick-cancel', 'pick-recenter', 'pick-north'];
+const COMPLETE_ORDER = ['ive-arrived', 'search-again', 'more'];
 
 const SIM_TICK_MS = 120;
 const TURN_ADVANCE_METERS = 30;
@@ -58,6 +57,7 @@ const ON_ROUTE_SUSTAIN_MS = 5000;
 const REROUTE_MIN_INTERVAL_MS = 15000;
 const REROUTE_MIN_MOVE_METERS = 30;
 const IGNORE_COOLDOWN_MS = 45000;
+const REROUTE_MAX_INTERVAL_MS = 60000;
 
 function parseCoord(value: string | number | null | undefined) {
   if (value == null || value === '') return Number.NaN;
@@ -84,8 +84,6 @@ export default function NavigationScreen() {
   const destinationSubtitle = useAppStore((s) => s.destinationSubtitle);
   const savedDestinationLat = useAppStore((s) => s.destinationLatitude);
   const savedDestinationLon = useAppStore((s) => s.destinationLongitude);
-  const saveHomePlace = useAppStore((s) => s.saveHomePlace);
-  const saveWorkPlace = useAppStore((s) => s.saveWorkPlace);
   const clearDestination = useAppStore((s) => s.clearDestination);
   const current = useNavigationStore((s) => s.current);
   const setCurrent = useNavigationStore((s) => s.setCurrent);
@@ -111,8 +109,6 @@ export default function NavigationScreen() {
   const [offRouteSuggested, setOffRouteSuggested] = useState<RoutePlan | null>(null);
   const [rerouteLoading, setRerouteLoading] = useState(false);
   const [rerouteDismissed, setRerouteDismissed] = useState(false);
-  const [pendingPin, setPendingPin] = useState<LatLng | null>(null);
-  const [pickError, setPickError] = useState<string | null>(null);
   const [smoothedSpeed, setSmoothedSpeed] = useState<number | null>(null);
   const [mapRouteTarget, setMapRouteTarget] = useState<LatLng | null>(null);
   const [origin, setOrigin] = useState<{ coordinate: LatLng; name: string } | null>(null);
@@ -133,7 +129,6 @@ export default function NavigationScreen() {
   const [simulating, setSimulating] = useState(false);
   const [recenterToken, setRecenterToken] = useState(0);
   const [activeStepIndex, setActiveStepIndex] = useState(0);
-  const [showAi, setShowAi] = useState(false);
   const [playing, setPlaying] = useState(true);
   const [voiceOn, setVoiceOn] = useState(true);
   const isPreview = phase === 'preview';
@@ -150,19 +145,33 @@ export default function NavigationScreen() {
   const previousZoomRef = useRef<number | undefined>(undefined);
   const lastProjectionSegmentRef = useRef<number | null>(null);
   const focusRef = useRef<FocusApi | null>(null);
-  const lastLongPressAtRef = useRef(0);
-  const tapAbortRef = useRef<AbortController | null>(null);
   const reverseAbortRef = useRef<AbortController | null>(null);
-  const lastTapRef = useRef<{ at: number; coordinate: LatLng; named: boolean } | null>(null);
   const offRouteSinceRef = useRef<number | null>(null);
   const onRouteSinceRef = useRef<number | null>(null);
   const lastRerouteAtRef = useRef(0);
   const rerouteOriginRef = useRef<LatLng | null>(null);
   const rerouteAbortRef = useRef<AbortController | null>(null);
+  // Requests made since the rider last was on a route; spaces out the next one.
+  const rerouteCountRef = useRef(0);
+  const routeAbortRef = useRef<AbortController | null>(null);
   const snoozeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   phaseRef.current = phase;
   searchRef.current = search;
   mapPickModeRef.current = mapPickMode;
+
+  // Both callbacks run from map events, after the handlers below exist.
+  const {
+    pendingPin,
+    clearPin,
+    reset: resetMapPick,
+    handleTap,
+    handleLongPress,
+  } = useMapPick({
+    active: mapPickMode,
+    onPlace: (coordinate, name, subtitle) =>
+      handlePickDestination({ id: 'map-place', name, subtitle, coordinate }),
+    onPin: () => focusRef.current?.focus('pick-confirm'),
+  });
 
   const destinationPlace = useMemo<PlaceResult | null>(() => {
     const lat = selectedDestination?.coordinate.latitude ?? parseCoord(params.lat ?? savedDestinationLat);
@@ -191,6 +200,7 @@ export default function NavigationScreen() {
     offRouteSinceRef.current = null;
     onRouteSinceRef.current = null;
     rerouteOriginRef.current = null;
+    rerouteCountRef.current = 0;
     setOffRouteSuggested(null);
     setRerouteLoading(false);
     setRerouteDismissed(false);
@@ -198,6 +208,7 @@ export default function NavigationScreen() {
 
   const stopNavigation = useCallback(() => {
     allowSystemBackRef.current = true;
+    routeAbortRef.current?.abort();
     clearOffRoute();
     setSimulating(false);
     clearDestination();
@@ -219,7 +230,7 @@ export default function NavigationScreen() {
 
   useEffect(() => () => {
     rerouteAbortRef.current?.abort();
-    tapAbortRef.current?.abort();
+    routeAbortRef.current?.abort();
     reverseAbortRef.current?.abort();
     clearTimeout(snoozeTimerRef.current ?? undefined);
   }, []);
@@ -276,6 +287,7 @@ export default function NavigationScreen() {
     clearOffRoute();
     reverseAbortRef.current?.abort();
     reverseAbortRef.current = null;
+    routeAbortRef.current?.abort();
     useNavigationStore.getState().clear();
     lastCoordRef.current = null;
     arrivalRef.current = false;
@@ -304,7 +316,11 @@ export default function NavigationScreen() {
     if (routedFor.current === key) return;
     routedFor.current = key;
     setLoading(true);
+    // Only a different trip cancels the request. A cleanup would also cancel it
+    // when a pin's name arrives, and the same key would never be fetched again.
+    routeAbortRef.current?.abort();
     const controller = new AbortController();
+    routeAbortRef.current = controller;
     fetchRoute(desiredOrigin, { ...destinationPlace, coordinate: routeDestination }, controller.signal)
       .then((plan) => {
         if (controller.signal.aborted) return;
@@ -312,11 +328,10 @@ export default function NavigationScreen() {
         setLoading(false);
       })
       .catch((e) => {
-        if (controller.signal.aborted || isAbortError(e)) return;
+        if (controller.signal.aborted) return;
         routedFor.current = null;
         setError(e instanceof Error ? e.message : 'Route failed');
       });
-    return () => controller.abort();
   }, [desiredOrigin, destinationPlace, routeDestination, setError, setLoading, setRoute]);
 
   useEffect(() => {
@@ -387,6 +402,7 @@ export default function NavigationScreen() {
       if (now - onRouteSinceRef.current >= ON_ROUTE_SUSTAIN_MS) {
         onRouteSinceRef.current = null;
         rerouteOriginRef.current = null;
+        rerouteCountRef.current = 0;
         setOffRouteSuggested(null);
         setRerouteLoading(false);
       }
@@ -396,13 +412,20 @@ export default function NavigationScreen() {
 
     const sustained =
       offRouteSinceRef.current != null && now - offRouteSinceRef.current >= OFF_ROUTE_SUSTAIN_MS;
-    if (!sustained) return;
+    // IGNORE pauses requests too, so ignored suggestions cost nothing.
+    if (!sustained || rerouteDismissed) return;
     const movedEnough =
       !rerouteOriginRef.current ||
       distanceMeters(rerouteOriginRef.current, current) >= REROUTE_MIN_MOVE_METERS;
-    if (!movedEnough || now - lastRerouteAtRef.current < REROUTE_MIN_INTERVAL_MS) return;
+    // 15 s, then 30 s, then every 60 s while still off route.
+    const interval = Math.min(
+      REROUTE_MIN_INTERVAL_MS * 2 ** Math.max(0, rerouteCountRef.current - 1),
+      REROUTE_MAX_INTERVAL_MS,
+    );
+    if (!movedEnough || now - lastRerouteAtRef.current < interval) return;
 
     lastRerouteAtRef.current = now;
+    rerouteCountRef.current += 1;
     rerouteOriginRef.current = current;
     rerouteAbortRef.current?.abort();
     const controller = new AbortController();
@@ -424,6 +447,7 @@ export default function NavigationScreen() {
     destinationPlace,
     offRouteDistance,
     phase,
+    rerouteDismissed,
     routeDestination,
     simulating,
   ]);
@@ -482,7 +506,6 @@ export default function NavigationScreen() {
   }, [smoothedSpeed]);
 
   const openSearch = useCallback((kind: SearchKind) => {
-    setShowAi(false);
     setSaveAs(null);
     setInitialQuery('');
     setSearch(kind);
@@ -505,43 +528,32 @@ export default function NavigationScreen() {
       setDestinationChosen(true);
       setMapRouteTarget(place.routeCoordinate ?? null);
       setDestination(place.name, place.subtitle, place.coordinate);
-      if (saveAs === 'home') {
-        saveHomePlace({ id: place.id, label: 'Home', name: place.name, subtitle: place.subtitle, latitude: place.coordinate.latitude, longitude: place.coordinate.longitude });
-      } else if (saveAs === 'work') {
-        saveWorkPlace({ id: place.id, label: 'Work', name: place.name, subtitle: place.subtitle, latitude: place.coordinate.latitude, longitude: place.coordinate.longitude });
-      }
+      if (saveAs) storeSavedPlace(saveAs, place);
       setSaveAs(null);
       setInitialQuery('');
       setSearch(null);
       setMapPickMode(false);
-      setPendingPin(null);
+      clearPin();
       setPhase('preview');
       setFollow(false);
       setSimulating(false);
       setError(null);
     },
-    [clearOffRoute, projection, riderPoint, saveAs, saveHomePlace, saveWorkPlace, setDestination, setError, setFollow],
+    [clearOffRoute, clearPin, projection, riderPoint, saveAs, setDestination, setError, setFollow],
   );
 
   const openMapPick = useCallback(() => {
-    tapAbortRef.current?.abort();
-    lastTapRef.current = null;
+    resetMapPick();
     setSearch(null);
-    setShowAi(false);
-    setPendingPin(null);
-    setPickError(null);
     setNorthLocked(false);
     setFollow(true);
     setRecenterToken((token) => token + 1);
     setMapPickMode(true);
-  }, [setFollow]);
+  }, [resetMapPick, setFollow]);
 
   const cancelMapPick = useCallback(() => {
-    tapAbortRef.current?.abort();
-    lastTapRef.current = null;
+    resetMapPick();
     setMapPickMode(false);
-    setPendingPin(null);
-    setPickError(null);
     setNorthLocked(false);
     setFollow(false);
     if (destinationChosen) {
@@ -549,7 +561,7 @@ export default function NavigationScreen() {
     } else {
       stopNavigation();
     }
-  }, [destinationChosen, setFollow, stopNavigation]);
+  }, [destinationChosen, resetMapPick, setFollow, stopNavigation]);
 
   // Commit the preview immediately; OSRM /route snaps the endpoint to the
   // nearest drivable road on its own, so no blocking /nearest call is needed.
@@ -559,7 +571,7 @@ export default function NavigationScreen() {
     const id = `map-pin-${Date.now()}`;
     handlePickDestination({
       id,
-      name: 'Selected on map',
+      name: PIN_LABEL,
       subtitle: `${coord.latitude.toFixed(5)}, ${coord.longitude.toFixed(5)}`,
       coordinate: coord,
     });
@@ -571,55 +583,12 @@ export default function NavigationScreen() {
         setSelectedDestination((place) =>
           place?.id === id ? { ...place, name: reverse.name, subtitle: reverse.subtitle } : place,
         );
-        if (useAppStore.getState().destination === 'Selected on map') {
+        if (useAppStore.getState().destination === PIN_LABEL) {
           setDestination(reverse.name, reverse.subtitle, coord);
         }
       })
       .catch(() => undefined);
   }, [handlePickDestination, pendingPin, setDestination]);
-
-  const goToIdentifiedPlace = useCallback(
-    (coord: LatLng, name: string, subtitle: string) => {
-      handlePickDestination({ id: 'map-place', name, subtitle, coordinate: coord });
-    },
-    [handlePickDestination],
-  );
-
-  // Short tap: native POI or reverse-geocoded named place charts a route right
-  // away; unnamed points still require the long-press pin confirmation.
-  const handleMapTap = async (coord: LatLng, poiName?: string) => {
-    if (!mapPickModeRef.current || Date.now() - lastLongPressAtRef.current < 700) return;
-    const now = Date.now();
-    const previous = lastTapRef.current;
-    if (previous && now - previous.at < 400 && distanceMeters(previous.coordinate, coord) < 20) {
-      if (previous.named || !poiName) return;
-      tapAbortRef.current?.abort();
-    }
-    lastTapRef.current = { at: now, coordinate: coord, named: !!poiName };
-    if (poiName) {
-      goToIdentifiedPlace(coord, poiName, 'Selected on map');
-      return;
-    }
-    tapAbortRef.current?.abort();
-    const controller = new AbortController();
-    tapAbortRef.current = controller;
-    try {
-      const identified = await identifyMapPlace(coord, controller.signal);
-      if (controller.signal.aborted || !mapPickModeRef.current) return;
-      if (identified) {
-        goToIdentifiedPlace(coord, identified.name, identified.subtitle);
-        return;
-      }
-      setPendingPin(coord);
-      setPickError(null);
-      focus.focus('pick-confirm');
-    } catch (error) {
-      if (isAbortError(error) || !mapPickModeRef.current) return;
-      setPendingPin(coord);
-      setPickError(null);
-      focus.focus('pick-confirm');
-    }
-  };
 
   const acceptReroute = useCallback(() => {
     if (!offRouteSuggested) return;
@@ -632,6 +601,11 @@ export default function NavigationScreen() {
 
   const ignoreReroute = useCallback(() => {
     setRerouteDismissed(true);
+    // Drop the suggestion so a fresh one is fetched after the snooze.
+    rerouteAbortRef.current?.abort();
+    rerouteOriginRef.current = null;
+    setOffRouteSuggested(null);
+    setRerouteLoading(false);
     clearTimeout(snoozeTimerRef.current ?? undefined);
     snoozeTimerRef.current = setTimeout(() => setRerouteDismissed(false), IGNORE_COOLDOWN_MS);
   }, []);
@@ -806,13 +780,12 @@ export default function NavigationScreen() {
     setRecenterToken((token) => token + 1);
   }, [setFollow]);
 
-  const pickOrder = pendingPin ? PICK_ORDER : ['pick-cancel', 'pick-recenter', 'pick-north'];
   const showRerouteCard =
     phase === 'active' && !simulating && !rerouteDismissed && (!!offRouteSuggested || rerouteLoading);
   const showRerouteActions =
     phase === 'active' && !simulating && !!offRouteSuggested && !rerouteDismissed;
   const order = mapPickMode
-    ? pickOrder
+    ? mapPickOrder(pendingPin)
     : isPreview
       ? PREVIEW_ORDER
       : complete
@@ -823,11 +796,7 @@ export default function NavigationScreen() {
             ? ACTIVE_ORDER
             : ACTIVE_UNFOLLOW_ORDER;
 
-  const openMore = () => {
-    // Close the assistant first: its higher-priority focus scope would steal More's buttons.
-    setShowAi(false);
-    router.push('/more');
-  };
+  const openMore = () => router.push('/more');
 
   const focus = useFocusScope({
     id: 'navigation',
@@ -849,7 +818,7 @@ export default function NavigationScreen() {
         case 'reroute-follow': acceptReroute(); return;
         case 'reroute-ignore': ignoreReroute(); return;
         case 'pick-confirm': void confirmMapPin(); return;
-        case 'pick-again': setPendingPin(null); setPickError(null); return;
+        case 'pick-again': clearPin(); return;
         case 'pick-cancel': cancelMapPick(); return;
         case 'pick-recenter': recenterPick(); return;
         case 'pick-north': lockNorthPick(); return;
@@ -885,9 +854,6 @@ export default function NavigationScreen() {
           return;
         case 'prev':
         case 'next':
-          return;
-        case 'ask-ai':
-          setShowAi((v) => !v);
           return;
         case 'more':
           openMore();
@@ -951,7 +917,7 @@ export default function NavigationScreen() {
 
   return (
     <AppShell
-      footer={search ? null : <Dock focus={focus} onAskAi={() => setShowAi((v) => !v)} onMore={openMore} />}
+      footer={search ? null : <Dock focus={focus} onMore={openMore} />}
     >
       <View style={{ flex: 1, minHeight: 0, flexDirection: 'column', gap: spacing.sm }}>
 
@@ -984,19 +950,8 @@ export default function NavigationScreen() {
             allowRotation={mapPickMode}
             northLocked={mapPickMode && northLocked}
             snapped={onRoute}
-            onMapTap={mapPickMode ? handleMapTap : undefined}
-            onLongPress={
-              mapPickMode
-                ? (coord) => {
-                    lastLongPressAtRef.current = Date.now();
-                    tapAbortRef.current?.abort();
-                    lastTapRef.current = null;
-                    setPendingPin(coord);
-                    setPickError(null);
-                    focus.focus('pick-confirm');
-                  }
-                : undefined
-            }
+            onMapTap={mapPickMode ? handleTap : undefined}
+            onLongPress={mapPickMode ? handleLongPress : undefined}
             onUserGesture={() => {
               if (phase === 'active' || mapPickMode) setFollow(false);
             }}
@@ -1011,149 +966,17 @@ export default function NavigationScreen() {
           />
 
           {mapPickMode ? (
-            <View
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                zIndex: 20,
-                justifyContent: 'space-between',
-                padding: spacing.sm,
-                pointerEvents: 'box-none',
-              }}
-            >
-              <View
-                style={{
-                  backgroundColor: colors.surfaceContainerLow,
-                  borderRadius: radius.md,
-                  borderWidth: 1,
-                  borderColor: colors.outlineVariant,
-                  padding: spacing.sm,
-                }}
-              >
-                <Text style={[type.labelLg, { color: colors.onSurface }]}>
-                  {pendingPin ? 'Destination pin selected' : 'Select destination on map'}
-                </Text>
-                <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]}>
-                  {pendingPin
-                    ? `${pendingPin.latitude.toFixed(5)}, ${pendingPin.longitude.toFixed(5)} — confirm or long press again`
-                    : 'Tap a named place, or long press anywhere to drop a pin'}
-                </Text>
-              </View>
-
-              <View style={{ gap: spacing.xs }}>
-                {!!pickError && <Text style={[type.bodySm, { color: colors.error }]}>{pickError}</Text>}
-                <View style={{ flexDirection: 'row', gap: spacing.xs }}>
-                  {pendingPin && (
-                    <Focusable
-                      id="pick-confirm"
-                      focus={focus}
-                      onPress={confirmMapPin}
-                      accessibilityLabel="Use this destination"
-                      radius={radius.md}
-                      style={{
-                        flex: 2,
-                        minHeight: 48,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: spacing.xs,
-                        backgroundColor: colors.primaryContainer,
-                        borderColor: colors.primary,
-                      }}
-                    >
-                      <Text style={[type.labelLg, { color: colors.onPrimaryContainer }]}>
-                        USE THIS DESTINATION
-                      </Text>
-                    </Focusable>
-                  )}
-                  {pendingPin && (
-                    <Focusable
-                      id="pick-again"
-                      focus={focus}
-                      onPress={() => { setPendingPin(null); setPickError(null); }}
-                      accessibilityLabel="Pick another point"
-                      radius={radius.md}
-                      style={{
-                        flex: 1,
-                        minHeight: 48,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        backgroundColor: colors.surfaceContainerLow,
-                        borderColor: colors.outlineVariant,
-                      }}
-                    >
-                      <Text style={[type.labelSm, { color: colors.onSurface }]}>PICK AGAIN</Text>
-                    </Focusable>
-                  )}
-                  <Focusable
-                    id="pick-cancel"
-                    focus={focus}
-                    onPress={cancelMapPick}
-                    accessibilityLabel="Cancel map destination"
-                    radius={radius.md}
-                    style={{
-                      flex: 1,
-                      minHeight: 48,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      backgroundColor: colors.surfaceContainerLow,
-                      borderColor: colors.outlineVariant,
-                    }}
-                  >
-                    <Text style={[type.labelSm, { color: colors.onSurface }]}>CANCEL</Text>
-                  </Focusable>
-                </View>
-              </View>
-
-              <View style={{ position: 'absolute', right: spacing.sm, bottom: 166, zIndex: 21 }}>
-                <Focusable
-                  id="pick-north"
-                  focus={focus}
-                  onPress={lockNorthPick}
-                  accessibilityLabel="Lock map to north"
-                  radius={radius.full}
-                  style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: radius.full,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: northLocked ? colors.primary : colors.surfaceContainerLow,
-                    borderColor: northLocked ? colors.primary : colors.outlineVariant,
-                  }}
-                >
-                  <MaterialIcons
-                    name="explore"
-                    size={22}
-                    color={northLocked ? colors.onPrimary : colors.primary}
-                  />
-                </Focusable>
-              </View>
-
-              <View style={{ position: 'absolute', right: spacing.sm, bottom: 112, zIndex: 21 }}>
-                <Focusable
-                  id="pick-recenter"
-                  focus={focus}
-                  onPress={recenterPick}
-                  accessibilityLabel="Recenter map"
-                  radius={radius.full}
-                  style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: radius.full,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: colors.surfaceContainerLow,
-                    borderColor: colors.outlineVariant,
-                  }}
-                >
-                  <MaterialIcons name="my-location" size={22} color={colors.primary} />
-                </Focusable>
-              </View>
-            </View>
+            <MapPickControls
+              focus={focus}
+              pendingPin={pendingPin}
+              northLocked={northLocked}
+              saveAs={saveAs}
+              onConfirm={confirmMapPin}
+              onPickAgain={clearPin}
+              onCancel={cancelMapPick}
+              onRecenter={recenterPick}
+              onLockNorth={lockNorthPick}
+            />
           ) : isPreview && (destinationPlace || route) ? (
             <RoutePreview
               focus={focus}
@@ -1519,13 +1342,6 @@ export default function NavigationScreen() {
             >
               <Text style={[type.bodySm, { color: colors.onErrorContainer }]}>{error}</Text>
             </View>
-          )}
-
-          {showAi && !search && (
-            <AiOverlay
-              onClose={() => setShowAi(false)}
-              prompt="Ask for coffee, traffic, or messages"
-            />
           )}
 
           {search && (
