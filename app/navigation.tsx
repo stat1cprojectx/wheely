@@ -1,4 +1,5 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Text, View } from 'react-native';
@@ -161,6 +162,8 @@ export default function NavigationScreen() {
   // Requests made since the rider last was on a route; spaces out the next one.
   const rerouteCountRef = useRef(0);
   const routeAbortRef = useRef<AbortController | null>(null);
+  /** START from a chosen starting point is fetching the route from here. */
+  const startAbortRef = useRef<AbortController | null>(null);
   const snoozeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   phaseRef.current = phase;
   searchRef.current = search;
@@ -226,6 +229,7 @@ export default function NavigationScreen() {
     leavingRef.current = true;
     allowSystemBackRef.current = true;
     routeAbortRef.current?.abort();
+    startAbortRef.current?.abort();
     clearOffRoute();
     setSimulating(false);
     router.back();
@@ -298,6 +302,8 @@ export default function NavigationScreen() {
   useEffect(() => {
     if (appliedParamKeyRef.current === paramKey) return;
     appliedParamKeyRef.current = paramKey;
+    startAbortRef.current?.abort();
+    startAbortRef.current = null;
     clearOffRoute();
     reverseAbortRef.current?.abort();
     reverseAbortRef.current = null;
@@ -520,6 +526,11 @@ export default function NavigationScreen() {
   }, [smoothedSpeed]);
 
   const openSearch = useCallback((kind: SearchKind) => {
+    if (startAbortRef.current) {
+      startAbortRef.current.abort();
+      startAbortRef.current = null;
+      useNavigationStore.getState().setLoading(false);
+    }
     setSaveAs(null);
     setInitialQuery('');
     setSearch(kind);
@@ -658,9 +669,49 @@ export default function NavigationScreen() {
       .catch((e) => setError(e instanceof Error ? e.message : 'Location unavailable'));
   }, [applyLocation, setError, setFollow]);
 
+  useEffect(() => () => startAbortRef.current?.abort(), []);
+
+  // A chosen starting point is only for previewing: riding always starts where
+  // the rider is, so the route is fetched again from there first.
+  const startFromHere = useCallback(async () => {
+    if (startAbortRef.current || !destinationPlace || !routeDestination) return;
+    const controller = new AbortController();
+    startAbortRef.current = controller;
+    setError(null);
+    setLoading(true);
+    try {
+      const here = await getCurrentLocation();
+      if (controller.signal.aborted) return;
+      const plan = await fetchRoute(here, { ...destinationPlace, coordinate: routeDestination }, controller.signal);
+      if (controller.signal.aborted) return;
+      // Marks this trip as fetched, so the route effect does not ask again.
+      routedFor.current = `${here.latitude.toFixed(5)},${here.longitude.toFixed(5)}->${routeDestination.latitude.toFixed(6)},${routeDestination.longitude.toFixed(6)}`;
+      routeAbortRef.current?.abort();
+      clearOffRoute();
+      applyLocation(here);
+      setOrigin(null);
+      setRouteOrigin(here);
+      setRoute(plan);
+      setLoading(false);
+      setResumeDistance(null);
+      simDistanceRef.current = 0;
+      arrivalRef.current = false;
+      setPhase('active');
+      setFollow(true);
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Route failed');
+    } finally {
+      if (startAbortRef.current === controller) startAbortRef.current = null;
+    }
+  }, [applyLocation, clearOffRoute, destinationPlace, routeDestination, setError, setFollow, setLoading, setRoute]);
+
   const startNavigation = useCallback(() => {
     if (finished) {
       openSearch('destination');
+      return;
+    }
+    if (origin) {
+      void startFromHere();
       return;
     }
     arrivalRef.current = false;
@@ -670,7 +721,7 @@ export default function NavigationScreen() {
     setPhase('active');
     setFollow(true);
     setActiveStepIndex(route && route.steps.length > 1 ? 1 : 0);
-  }, [clearOffRoute, finished, openSearch, resumeDistance, route, setFollow]);
+  }, [clearOffRoute, finished, openSearch, origin, resumeDistance, route, setFollow, startFromHere]);
 
   // Back/EXIT during a ride pauses on the From/To preview, keeping the gray/blue
   // progress split so START resumes the remaining route.
@@ -681,6 +732,15 @@ export default function NavigationScreen() {
     setPhase('preview');
     setFollow(false);
   }, [clearOffRoute, projection, setFollow]);
+
+  // The phone is on a mount: keep the screen on until the ride is over.
+  useEffect(() => {
+    if (phase !== 'active') return;
+    activateKeepAwakeAsync('ride').catch(() => undefined);
+    return () => {
+      deactivateKeepAwake('ride').catch(() => undefined);
+    };
+  }, [phase]);
 
   // During a ride the media card becomes the call card.
   const rideScreen = (phase === 'active' || complete) && !search && !mapPickMode;

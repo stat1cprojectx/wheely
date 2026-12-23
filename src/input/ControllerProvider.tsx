@@ -13,6 +13,7 @@ import React, {
 import { isExpoGo as detectExpoGo } from '../config/runtime';
 import { slideLocked } from '../navigation/transitions';
 import { callInputBlocked, isCallLive, useCallStore, type CallFocus } from '../store/callStore';
+import { BikeBridge } from './BikeBridge';
 import type { ButtonEvent, ScopeRef } from './types';
 
 type ControllerContextValue = {
@@ -158,6 +159,7 @@ export function ControllerProvider({ children }: { children: ReactNode }) {
 
   return (
     <ControllerContext.Provider value={value}>
+      {!isExpoGo && <BikeBridge onButton={onButton} />}
       {NativeBridge && (
         <KeyBridgeBoundary>
           <NativeBridge onButton={onButton} />

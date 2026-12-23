@@ -29,9 +29,17 @@
         "android.permission.READ_CONTACTS",
         "android.permission.MODIFY_AUDIO_SETTINGS",
         "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_ADMIN",
         "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.BLUETOOTH_SCAN",
         "android.permission.VIBRATE"
       ]
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "1ccd4ed7-7f23-4309-855f-1dd2ed02b30b"
+      }
+    },
+    "owner": "stat1c"
   }
 }

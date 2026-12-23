@@ -6,6 +6,7 @@ import { AppShell } from '../src/components/AppShell';
 import { BackDock } from '../src/components/BackDock';
 import { SettingsRow } from '../src/components/SettingsRow';
 import { TogglePill } from '../src/components/TogglePill';
+import { BIKE_STATE_TEXT } from '../src/input/bikeButtons';
 import { useFocusScope } from '../src/input/useFocusScope';
 import { useAppStore } from '../src/store/appStore';
 import { radius, spacing, type, useTheme } from '../src/theme/tokens';
@@ -23,6 +24,7 @@ export default function SettingsScreen() {
     units, toggleUnits,
     hidEnabled,
   } = useAppStore();
+  const bikeState = useAppStore((s) => s.bikeState);
   const [volumeMode, setVolumeMode] = useState(false);
 
   const focus = useFocusScope({
@@ -184,7 +186,7 @@ export default function SettingsScreen() {
           icon="bluetooth-connected"
           iconColor={colors.onSurfaceVariant}
           title="Controller"
-          subtitle={hidEnabled ? 'Bluetooth HID keyboard • Connected' : 'Bluetooth HID disabled'}
+          subtitle={!hidEnabled ? 'Controls off' : bikeState ? BIKE_STATE_TEXT[bikeState] : 'Bike buttons and remotes'}
           right={<MaterialIcons name="chevron-right" size={38} color={colors.onSurfaceVariant} />}
           onPress={() => router.push('/controller')}
         />

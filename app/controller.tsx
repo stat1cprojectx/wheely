@@ -8,6 +8,7 @@ import { SettingsRow } from '../src/components/SettingsRow';
 import { TogglePill } from '../src/components/TogglePill';
 import { useController } from '../src/input/ControllerProvider';
 import { useFocusScope } from '../src/input/useFocusScope';
+import { BIKE_STATE_TEXT } from '../src/input/bikeButtons';
 import type { ButtonEvent } from '../src/input/types';
 import { useAppStore } from '../src/store/appStore';
 import { radius, spacing, type, useTheme } from '../src/theme/tokens';
@@ -23,6 +24,7 @@ export default function ControllerScreen() {
   const showSimulator = useAppStore((s) => s.showSimulator);
   const setShowSimulator = useAppStore((s) => s.setShowSimulator);
   const storeLastKey = useAppStore((s) => s.lastKey);
+  const bikeState = useAppStore((s) => s.bikeState);
 
   const focus = useFocusScope({
     id: 'controller',
@@ -77,7 +79,7 @@ export default function ControllerScreen() {
 
         <View style={{ paddingHorizontal: spacing.xs, paddingVertical: spacing.xs }}>
           <Text style={[type.headlineLg, { color: colors.onSurface }]}>Controller</Text>
-          <Text style={[type.bodyMd, { color: colors.onSurfaceVariant }]}>Bluetooth HID remote</Text>
+          <Text style={[type.bodyMd, { color: colors.onSurfaceVariant }]}>Bike buttons and Bluetooth remotes</Text>
         </View>
 
         <SettingsRow
@@ -86,8 +88,8 @@ export default function ControllerScreen() {
           icon="bluetooth-connected"
           iconColor={colors.onPrimary}
           iconBackground={colors.primary}
-          title="HID keyboard"
-          subtitle={isExpoGo ? 'Needs a dev build for HID input' : hidEnabled ? 'Listening for bike buttons' : 'HID input off'}
+          title="Bike controls"
+          subtitle={isExpoGo ? 'Needs a dev build' : !hidEnabled ? 'Controls off' : bikeState ? BIKE_STATE_TEXT[bikeState] : 'Listening for a remote'}
           right={<TogglePill on={hidEnabled} />}
           onPress={() => setHidEnabled(!hidEnabled)}
         />
@@ -129,6 +131,9 @@ export default function ControllerScreen() {
           <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>KEY MAP</Text>
           <Text style={[type.monoSml, { color: colors.onSurface, marginTop: spacing.xs }]}>
             ↑ ArrowUp   ↓ ArrowDown   ↵ Enter   ⌫ Escape
+          </Text>
+          <Text style={[type.monoSml, { color: colors.onSurface, marginTop: spacing.xs }]}>
+            Honda: Up 01   Down 02   Right = Enter 04   Left = Back 03
           </Text>
         </View>
       </View>

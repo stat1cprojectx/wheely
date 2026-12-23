@@ -16,6 +16,10 @@ Short handoff for Wheely.
 - Design tokens: `design/DESIGN.md` (dark/light palettes, 4/8/12/16/24px spacing, Lexend / Atkinson Hyperlegible / Geist Mono, unified-curve radii).
 - Commands: `npm start` / `npm run go` for Expo Go UI; `npm run android` dev build required for BLE HID; `npm run typecheck`; `npx expo export --platform android`.
 - Input: `expo-key-event` → `src/input/keyMap.ts` → `src/input/ControllerProvider.tsx`; focus scopes via `src/input/useFocusScope.ts`; on-screen test pad for Expo Go.
+- Bike buttons (Honda H'ness, `HONDA BTU`, custom BLE GATT, not a keyboard): local `modules/wheely-bike-buttons` (Kotlin, dev build only) subscribes to characteristic `6C060578-D1D9-460A-B86F-EB97F01B2227` in service `8536E103-6771-4D4B-9702-287CB5E1340F` and writes nothing else; `src/input/BikeBridge.tsx` + `bikeButtons.ts` map Up `01`, Down `02`, Right `04`=Enter, Left `03`=Back. Rider-confirmed with nRF Connect: Down hold `07` mute, Left hold `08` menu, Right hold `0A` bike mode (buttons stop reaching the phone), Left hold there `09` back; no value on Up hold.
+  - The bike forgets the button setup at ignition-off. RoadSync must run once after ignition-on (then force-stop or uninstall it, or it narrates every press); values keep arriving without it until ignition-off.
+  - Stage 2 (not started): Wheely does the pairing and button registration itself. Protocol reference (PCX, unverified on H'ness): github.com/gdorgian/ScooterLink `docs/PROTOCOL.md`. Never write to the DFU or screen/colour commands.
+- START from a chosen (non-current) origin only previews it: pressing START fetches a route from the live location and rides that (stays on the preview with an error on failure).
 - Native key bridge pauses while `textEditing` is true so controller keys do not steal focus/keys from `TextInput`.
 - Expo Go must not import `expo-key-event`; native map module is loaded only when needed. Plain `expo start` opens a dev-client URL that Expo Go cannot use.
 
@@ -59,7 +63,7 @@ Short handoff for Wheely.
 ## Phone calls: phase 2 (not started, needs a dev build)
 - Native Android module for call state, caller number (`READ_PHONE_STATE`, `READ_CALL_LOG`), answer / hang up (`ANSWER_PHONE_CALLS`; `endCall()` is deprecated, test early) feeding `callStore`.
 - One-press calling with `CALL_PHONE` for favourites and last contacted (found contacts keep opening the phone app); last contacted from the call log.
-- Setup first: EAS build, and a Google Maps Android API key in the app config (none today, so the map would likely be blank outside Expo Go).
+- Setup first: EAS dev build (see Known issues).
 
 ## Known issues / next exact tasks
 - Rider tested the full-screen map layout with the 56 dp bottom buttons, aligned widths, bottom fade, Google logo position and More label: fine. Light theme not specifically confirmed.
@@ -72,8 +76,11 @@ Short handoff for Wheely.
 - Legs sharing the same stretch of road still render as one line.
 - Dev build needed for the full dark/light OpenFreeMap map, `expo-speech-recognition`, and the local Bluetooth SCO helper: run `npm run android` once; Expo Go uses Google when keyed (otherwise the light-only `RealMap` fallback) and shows a "Voice search requires a dev build" voice row (stale dev clients show "Rebuild app to enable voice"). Native availability is checked via `requireOptionalNativeModule` in `src/config/runtime.ts` so `expo-speech-recognition` JS is never loaded without its native module; after JS fixes, reload Metro/Expo Go to clear the red box.
 - Still unconfirmed: light-theme pass of the newest screens, and 2-press Back from active/arrived.
-- Dev-build items never tested from this setup: BLE HID buttons, voice search, Bluetooth mic (needs EAS or a local build).
-- `.gitignore` `android/` also matches `modules/*/android/`; new native module files need `git add -f` until it is changed to `/android/`.
+- First EAS dev build (`eas.json` profile `development`, project `@stat1c/wheely`) works on the rider's phone. `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set in the EAS `development` environment and `app.config.js` puts it in the manifest. Rebuild only for native or app-config changes (`npx eas-cli build -p android --profile development`); for JS, run `npx expo start --dev-client --tunnel` and check More → Settings → Controller.
+- Rider-confirmed on the dev build (RoadSync run once, then turned off): bike buttons drive screens, preview, START, Back, Enter and voice search. Status text did not stay on "Listening" (cause unknown; a press now sets it).
+- The screen is kept on while a ride is active (`expo-keep-awake`). For road tests use the standalone `preview` profile (JS bundled, no Codespace needed; not built yet).
+- Awaiting device check: START from a chosen origin, IGNORE while off-route (needs a real off-route ride).
+- Dev-build items not yet tested: BLE HID keyboard remotes, Bluetooth mic routing.
 - Validate road snapping, flat-arrow pitch, traveled-route graying, pause/resume, recenter/north-lock, off-route FOLLOW/IGNORE, and the arrived → search → back loop with desk compass + Simulate Ride; true GPS course/road alignment needs an outdoor ride test.
 - Destination/origin search on `/navigation` intentionally shows only the search field, voice row, close button, current-location option (origin only), Home/Work shortcuts (hidden while saving Home or Work), and results — no dock, recent media, or More. If initial typing regresses on Expo Go, re-check the blur/refocus timing in `DestinationOverlay.tsx`.
 - Remaining placeholders: voice guidance, media, real call detection; production should replace public Nominatim/OSRM endpoints with a keyed/self-hosted provider.

@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import type { BikeState } from '../input/bikeButtons';
 
 export type ThemeMode = 'dark' | 'light';
 export type UnitMode = 'US' | 'METRIC';
@@ -47,6 +48,9 @@ type AppState = {
   workPlace: SavedPlace | null;
   lastKey: string | null;
   textEditing: boolean;
+  /** Connection to the bike's buttons; null when unused. Not saved. */
+  bikeState: BikeState | null;
+  setBikeState: (state: BikeState | null) => void;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
   setVolume: (value: number) => void;
@@ -82,6 +86,7 @@ export const useAppStore = create<AppState>()(
       workPlace: null,
       lastKey: null,
       textEditing: false,
+      bikeState: null,
       favourites: [],
       lastContact: null,
       mediaPlaying: false,
@@ -120,6 +125,7 @@ export const useAppStore = create<AppState>()(
       saveWorkPlace: (workPlace) => set({ workPlace }),
       setLastKey: (lastKey) => set({ lastKey }),
       setTextEditing: (textEditing) => set({ textEditing }),
+      setBikeState: (bikeState) => set({ bikeState }),
     }),
     {
       name: 'wheely-settings',
