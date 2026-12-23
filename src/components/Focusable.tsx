@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { radius as radiusTokens, useTheme } from '../theme/tokens';
 import type { FocusApi } from '../input/useFocusScope';
+import { useCallStore } from '../store/callStore';
 
 type Props = {
   id: string;
@@ -26,14 +27,21 @@ export function Focusable({
   accessibilityLabel,
 }: Props) {
   const { colors } = useTheme();
-  const active = focus.isFocused(id) && !disabled;
+  // While the bike buttons are on a call button, hide the screen's own highlight.
+  const isCallButton = id.startsWith('call-');
+  const hiddenByCall = useCallStore((s) => s.focus !== null) && !isCallButton;
+  const active = focus.isFocused(id) && !disabled && !hiddenByCall;
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       disabled={disabled}
-      onPressIn={() => !disabled && focus.focus(id)}
+      onPressIn={() => {
+        if (disabled) return;
+        if (!isCallButton && useCallStore.getState().status === 'active') useCallStore.getState().setFocus(null);
+        focus.focus(id);
+      }}
       onPress={() => !disabled && onPress?.()}
       style={({ pressed }) => [
         styles.base,

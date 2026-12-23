@@ -10,6 +10,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AppErrorBoundary } from '../src/components/AppErrorBoundary';
+import { CallHost } from '../src/components/CallHost';
 import { ControllerProvider } from '../src/input/ControllerProvider';
 
 console.log('[Wheely] app/_layout module evaluated');
@@ -51,6 +52,7 @@ export default function RootLayout() {
             <Stack.Screen name="settings" />
             <Stack.Screen name="controller" />
           </Stack>
+          <CallHost />
         </ControllerProvider>
       </GestureHandlerRootView>
     </AppErrorBoundary>

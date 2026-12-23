@@ -1,23 +1,69 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Image, Text, View } from 'react-native';
 import type { FocusApi } from '../input/useFocusScope';
-import { useCallStore } from '../store/callStore';
+import { useCallerPhoto } from '../services/callerPhoto';
+import { callInputBlocked, useCallStore, type CallFocus } from '../store/callStore';
 import { radius, spacing, type, useTheme } from '../theme/tokens';
 import type { CallView } from './CallSection';
 import { Focusable } from './Focusable';
 
 type Props = {
-  focus: FocusApi;
   /** May trail the store briefly while the colour wash covers the card. */
-  status: CallView;
-  onAnswer: () => void;
-  onHangUp: () => void;
+  view: CallView;
+  /** The tall main-menu card with the caller's photo. */
+  large?: boolean;
 };
 
-/** Caller ID that takes the media card's place during a ride. */
-export function CallCard({ focus, status, onAnswer, onHangUp }: Props) {
+/** The call buttons are highlighted from the call store, so they work on every screen. */
+function useCallButtonFocus(): FocusApi {
+  const focus = useCallStore((s) => s.focus);
+  const setFocus = useCallStore((s) => s.setFocus);
+  const focusedId = focus ? `call-${focus}` : null;
+  return {
+    focusedId,
+    focus: (id) => setFocus(id.replace('call-', '') as CallFocus),
+    isFocused: (id) => focusedId === id,
+  };
+}
+
+function Avatar({ name, number }: { name: string; number: string }) {
   const { colors } = useTheme();
+  const photo = useCallerPhoto(number);
+  const size = 112;
+  const initials = name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => word[0] ?? '')
+    .join('')
+    .toUpperCase();
+
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        flexShrink: 1,
+        borderRadius: radius.full,
+        overflow: 'hidden',
+        backgroundColor: colors.primaryContainer,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      {photo ? (
+        <Image source={{ uri: photo }} style={{ width: size, height: size }} />
+      ) : (
+        <Text style={[type.headlineMd, { color: colors.onPrimaryContainer }]}>{initials}</Text>
+      )}
+    </View>
+  );
+}
+
+/** Caller ID with Answer / Hang up. */
+export function CallCard({ view, large = false }: Props) {
+  const { colors } = useTheme();
+  const focus = useCallButtonFocus();
   const name = useCallStore((s) => s.name);
   const number = useCallStore((s) => s.number);
   const answeredAt = useCallStore((s) => s.answeredAt);
@@ -36,51 +82,83 @@ export function CallCard({ focus, status, onAnswer, onHangUp }: Props) {
 
   const seconds = start == null ? 0 : Math.max(0, Math.floor((now - start) / 1000));
   const heading =
-    status === 'incoming'
+    view === 'incoming'
       ? 'Incoming call'
       : `On call • ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
   const button = (
-    id: string,
+    action: 'answer' | 'hangup',
     label: string,
     icon: keyof typeof MaterialIcons.glyphMap,
     backgroundColor: string,
     color: string,
-    onPress: () => void,
   ) => (
     <Focusable
-      id={id}
+      id={`call-${action}`}
       focus={focus}
-      onPress={onPress}
+      onPress={() => {
+        if (!callInputBlocked()) useCallStore.getState()[action === 'answer' ? 'answer' : 'end']();
+      }}
       accessibilityLabel={label}
-      style={{ minWidth: 76, height: 60, alignItems: 'center', justifyContent: 'center', backgroundColor }}
+      style={{
+        ...(large ? { flex: 1, height: 80 } : { minWidth: 76, height: 60 }),
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor,
+      }}
     >
-      <MaterialIcons name={icon} size={26} color={color} />
-      <Text style={[type.labelSm, { color }]}>{label.toUpperCase()}</Text>
+      <MaterialIcons name={icon} size={large ? 36 : 26} color={color} />
+      <Text style={[large ? type.labelLg : type.labelSm, { color }]}>{label.toUpperCase()}</Text>
     </Focusable>
   );
 
+  const buttons = (
+    <>
+      {view === 'incoming' && button('answer', 'Answer', 'call', colors.success, colors.onSuccess)}
+      {button('hangup', 'Hang up', 'call-end', colors.error, colors.onError)}
+    </>
+  );
+
+  const frame = {
+    borderRadius: large ? radius.xl : radius.lg,
+    backgroundColor: colors.surfaceContainerHigh,
+    borderWidth: 1,
+    borderColor: colors.success,
+  };
+
+  if (large) {
+    return (
+      <View style={[frame, { flex: 1, padding: spacing.md, gap: spacing.sm }]}>
+        <View style={{ flex: 1, minHeight: 0, alignItems: 'center', justifyContent: 'center', gap: spacing.xs }}>
+          <Avatar name={name} number={number} />
+          <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>{heading}</Text>
+          <Text style={[type.headlineMd, { color: colors.onSurface }]} numberOfLines={1}>{name}</Text>
+          <Text style={[type.bodyMd, { color: colors.onSurfaceVariant }]} numberOfLines={1}>{number}</Text>
+        </View>
+        <View style={{ flexDirection: 'row', gap: spacing.md }}>{buttons}</View>
+      </View>
+    );
+  }
+
   return (
     <View
-      style={{
-        borderRadius: radius.lg,
-        backgroundColor: colors.surfaceContainerHigh,
-        borderWidth: 1,
-        borderColor: colors.success,
-        paddingHorizontal: spacing.md,
-        paddingVertical: spacing.sm,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.sm,
-      }}
+      style={[
+        frame,
+        {
+          paddingHorizontal: spacing.md,
+          paddingVertical: spacing.sm,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: spacing.sm,
+        },
+      ]}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]} numberOfLines={1}>{heading}</Text>
         <Text style={[type.titleMd, { color: colors.onSurface }]} numberOfLines={1}>{name}</Text>
         <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]} numberOfLines={1}>{number}</Text>
       </View>
-      {status === 'incoming' && button('call-answer', 'Answer', 'call', colors.success, colors.onSuccess, onAnswer)}
-      {button('call-hangup', 'Hang up', 'call-end', colors.error, colors.onError, onHangUp)}
+      {buttons}
     </View>
   );
 }

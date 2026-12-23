@@ -34,7 +34,7 @@ import {
 import { PIN_LABEL, storeSavedPlace } from '../src/services/savedPlaces';
 import { createRouteSampler, SIMULATION_SPEED_MPS } from '../src/services/simulation';
 import { useAppStore } from '../src/store/appStore';
-import { callInputBlocked, useCallStore } from '../src/store/callStore';
+import { consumeCallBack, isCallLive, useCallStore } from '../src/store/callStore';
 import { useNavigationStore } from '../src/store/navigationStore';
 import { radius, spacing, type, useTheme } from '../src/theme/tokens';
 
@@ -674,29 +674,14 @@ export default function NavigationScreen() {
   }, [clearOffRoute, projection, setFollow]);
 
   // During a ride the media card becomes the call card.
-  const showCall =
-    (callStatus === 'incoming' || callStatus === 'active') &&
-    (phase === 'active' || complete) &&
-    !search &&
-    !mapPickMode;
-  const showCallRef = useRef(showCall);
-  showCallRef.current = showCall;
-
-  const answerCall = () => {
-    if (!callInputBlocked()) useCallStore.getState().answer();
-  };
-  const hangUp = () => {
-    if (!callInputBlocked()) useCallStore.getState().end();
-  };
+  const rideScreen = (phase === 'active' || complete) && !search && !mapPickMode;
+  const showCall = rideScreen && isCallLive(callStatus);
+  // Wherever the media card shows, a call takes its place instead of adding a second card.
+  const hasMediaSection = !search && !mapPickMode;
 
   // Shared handler for D-pad Back and system back (gesture/hardware).
   const handleBack = useCallback(() => {
-    // Back belongs to the call first and never leaves the ride with it. A repeat
-    // press right after hanging up is dropped for the same reason.
-    if (showCallRef.current || (phaseRef.current !== 'preview' && callInputBlocked())) {
-      if (showCallRef.current && !callInputBlocked()) useCallStore.getState().end();
-      return true;
-    }
+    if (consumeCallBack()) return true;
     if (mapPickModeRef.current) {
       cancelMapPick();
       return true;
@@ -811,13 +796,15 @@ export default function NavigationScreen() {
     phase === 'active' && !simulating && !rerouteDismissed && (!!offRouteSuggested || rerouteLoading);
   const showRerouteActions =
     phase === 'active' && !simulating && !!offRouteSuggested && !rerouteDismissed;
-  const callOrder = callStatus === 'incoming' ? ['call-answer', 'call-hangup'] : ['call-hangup'];
+  // On the ride screens the buttons stay on the call until it ends.
   const order = showCall
-    ? callOrder
+    ? ['call-hangup']
     : mapPickMode
       ? mapPickOrder(pendingPin)
-      : isPreview
-        ? PREVIEW_ORDER
+        : isPreview
+          ? isCallLive(callStatus)
+            ? PREVIEW_ORDER.map((id) => (id === 'play' ? 'call-hangup' : id))
+            : PREVIEW_ORDER
         : complete
           ? COMPLETE_ORDER
           : showRerouteActions
@@ -833,7 +820,7 @@ export default function NavigationScreen() {
     priority: 0,
     order,
     initial: showCall
-      ? callOrder[0]
+      ? 'call-hangup'
       : mapPickMode
         ? (pendingPin ? 'pick-confirm' : 'pick-cancel')
         : isPreview
@@ -846,11 +833,7 @@ export default function NavigationScreen() {
                 ? 'exit'
                 : 'recenter',
     onEnter: (id) => {
-      // A double press must not answer then hang up, or hang up then exit.
-      if (callInputBlocked()) return;
       switch (id) {
-        case 'call-answer': answerCall(); return;
-        case 'call-hangup': hangUp(); return;
         case 'reroute-follow': acceptReroute(); return;
         case 'reroute-ignore': ignoreReroute(); return;
         case 'pick-confirm': void confirmMapPin(); return;
@@ -904,11 +887,6 @@ export default function NavigationScreen() {
   });
   focusRef.current = focus;
 
-  // Answer is highlighted when a call rings; Hang up once it is answered.
-  useEffect(() => {
-    if (showCall) focusRef.current?.focus(callStatus === 'incoming' ? 'call-answer' : 'call-hangup');
-  }, [callStatus, showCall]);
-
   // Start is the soft-selected default whenever the From/To preview is shown.
   // Running after commit avoids the outgoing search scope resetting focus.
   useEffect(() => {
@@ -958,6 +936,7 @@ export default function NavigationScreen() {
 
   return (
     <AppShell
+      hostsCall={hasMediaSection}
       footer={search ? null : <Dock focus={focus} onMore={openMore} />}
     >
       <View style={{ flex: 1, minHeight: 0, flexDirection: 'column', gap: spacing.sm }}>
@@ -1399,12 +1378,11 @@ export default function NavigationScreen() {
           )}
         </View>
 
-        {!search && !mapPickMode && (
+        {hasMediaSection && (
           <View style={{ flexShrink: 0 }}>
             <CallSection
               status={callStatus}
-              enabled={phase === 'active' || complete}
-              renderCall={(view) => <CallCard focus={focus} status={view} onAnswer={answerCall} onHangUp={hangUp} />}
+              renderCall={(view) => <CallCard view={view} />}
               media={
                 <MediaCard
                   focus={focus}

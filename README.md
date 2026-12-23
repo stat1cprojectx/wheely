@@ -11,7 +11,7 @@ The whole UI is controllable with the four bike buttons: **Up, Down, Enter, Back
 | `/` | Landing dashboard — heading-aware live-location map, Where to? / Home / Work / Call, recent media, More button |
 | `/navigation` | Route preview (full route + START) then active turn-by-turn — pitched/rotated camera, turn banner, ETA / distance / speed, EXIT |
 | `/more` | Phone, Update Home, Update Work, Settings |
-| `/contacts` | Recent Contacts — last called, up to 5 favourites, find a phone contact |
+| `/contacts` | Call someone? — last called, up to 5 favourites, find a phone contact |
 | `/settings` | Theme, Helmet Audio, Voice Wake Word, Visor Contrast, Units, Controller |
 | `/controller` | HID listening status, last key received, on-screen test pad, key map |
 

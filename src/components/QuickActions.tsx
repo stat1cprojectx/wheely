@@ -13,6 +13,8 @@ type Props = {
   homeSubtitle?: string;
   workSubtitle?: string;
   callSubtitle?: string;
+  /** Which cards to render, so the call card can cover one of them. */
+  show: string[];
 };
 
 type Shortcut = {
@@ -26,7 +28,7 @@ type Shortcut = {
   onPress: () => void;
 };
 
-/** Four full-width stacked cards: direct children of the landing's 6-row stack. */
+/** Full-width stacked cards: rows of the landing's 6-row stack. */
 export function QuickActions({
   focus,
   onWhereTo,
@@ -36,6 +38,7 @@ export function QuickActions({
   homeSubtitle = 'Set Home',
   workSubtitle = 'Set Work',
   callSubtitle = 'Favourites & phone contacts',
+  show,
 }: Props) {
   const { colors } = useTheme();
 
@@ -71,7 +74,7 @@ export function QuickActions({
     },
     {
       id: 'call',
-      label: 'Recent Contacts',
+      label: 'Call someone?',
       subtitle: callSubtitle,
       icon: 'call',
       iconColor: colors.success,
@@ -82,7 +85,7 @@ export function QuickActions({
 
   return (
     <>
-      {shortcuts.map((item) => (
+      {shortcuts.filter((item) => show.includes(item.id)).map((item) => (
         <Focusable
           key={item.id}
           id={item.id}

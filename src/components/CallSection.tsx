@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Text, View } from 'react-native';
 import type { CallStatus } from '../store/callStore';
-import { radius, type, useTheme } from '../theme/tokens';
+import { radius, spacing, type, useTheme } from '../theme/tokens';
 
 const FADE_IN_MS = 300;
 const HOLD_MS = 500;
@@ -12,25 +12,26 @@ type Flash = 'accepted' | 'ended';
 
 type Props = {
   status: CallStatus;
-  /** Calls only take over this section on the ride screens. */
-  enabled: boolean;
   renderCall: (view: CallView) => ReactNode;
-  media: ReactNode;
+  /** What the call replaces. Without it the section only exists during a call. */
+  media?: ReactNode;
+  /** Take the parent's remaining height, as the main menu does. */
+  fill?: number;
 };
 
 /**
- * The media / call section of a ride. Answering washes it green and hanging up
+ * A section that a call takes over. Answering washes it green and hanging up
  * washes it red; the content underneath is swapped while the colour is solid.
  */
-export function CallSection({ status, enabled, renderCall, media }: Props) {
+export function CallSection({ status, renderCall, media, fill }: Props) {
   const { colors } = useTheme();
   const target: CallView | 'idle' = status === 'incoming' || status === 'active' ? status : 'idle';
   const [shown, setShown] = useState(target);
   const [flash, setFlash] = useState<Flash | null>(null);
   const opacity = useRef(new Animated.Value(0)).current;
   const previousRef = useRef(target);
-  const enabledRef = useRef(enabled);
-  enabledRef.current = enabled;
+  const lastViewRef = useRef<CallView>('active');
+  if (shown !== 'idle') lastViewRef.current = shown;
 
   useEffect(() => {
     const previous = previousRef.current;
@@ -43,7 +44,7 @@ export function CallSection({ status, enabled, renderCall, media }: Props) {
           : null;
 
     opacity.stopAnimation();
-    if (!next || !enabledRef.current) {
+    if (!next) {
       opacity.setValue(0);
       setFlash(null);
       setShown(target);
@@ -65,10 +66,15 @@ export function CallSection({ status, enabled, renderCall, media }: Props) {
 
   const accepted = flash === 'accepted';
 
+  let content: ReactNode = media ?? null;
+  if (shown !== 'idle') content = renderCall(shown);
+  // With nothing underneath, hold the card's space until the colour has faded.
+  else if (!media && flash) content = <View style={{ opacity: 0 }}>{renderCall(lastViewRef.current)}</View>;
+
   return (
-    <View>
-      {enabled && shown !== 'idle' ? renderCall(shown) : media}
-      {enabled && flash && (
+    <View style={fill ? { flex: fill, minHeight: 0, gap: spacing.sm } : undefined}>
+      {content}
+      {flash && (
         <Animated.View
           accessibilityLiveRegion="polite"
           style={{

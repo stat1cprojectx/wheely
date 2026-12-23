@@ -2,11 +2,14 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { AppShell } from '../src/components/AppShell';
+import { CallCard } from '../src/components/CallCard';
+import { CallSection } from '../src/components/CallSection';
 import { Dock } from '../src/components/Dock';
 import { MediaCard } from '../src/components/MediaCard';
 import { QuickActions } from '../src/components/QuickActions';
 import { useFocusScope } from '../src/input/useFocusScope';
 import { useAppStore } from '../src/store/appStore';
+import { isCallLive, useCallStore } from '../src/store/callStore';
 import { spacing } from '../src/theme/tokens';
 
 const TRACKS = [
@@ -16,6 +19,8 @@ const TRACKS = [
 ];
 
 const ORDER = ['where-to', 'home', 'work', 'call', 'prev', 'play', 'next', 'more'];
+// The call card covers the contacts tile and media; the trip cards stay usable.
+const CALL_ORDER = ['where-to', 'home', 'work', 'call-hangup', 'more'];
 
 export default function LandingScreen() {
   const router = useRouter();
@@ -25,6 +30,7 @@ export default function LandingScreen() {
   const playing = useAppStore((s) => s.mediaPlaying);
   const toggleMedia = useAppStore((s) => s.toggleMedia);
   const lastContact = useAppStore((s) => s.lastContact);
+  const callStatus = useCallStore((s) => s.status);
   const [trackIndex, setTrackIndex] = useState(0);
   const prevTrack = () => setTrackIndex((i) => (i - 1 + TRACKS.length) % TRACKS.length);
   const nextTrack = () => setTrackIndex((i) => (i + 1) % TRACKS.length);
@@ -69,7 +75,7 @@ export default function LandingScreen() {
   const focus = useFocusScope({
     id: 'landing',
     priority: 0,
-    order: ORDER,
+    order: isCallLive(callStatus) ? CALL_ORDER : ORDER,
     initial: 'where-to',
     onEnter: (id) => {
       switch (id) {
@@ -88,32 +94,50 @@ export default function LandingScreen() {
 
   return (
     <AppShell
+      hostsCall
       footer={<Dock focus={focus} onMore={openMore} />}
     >
       <View style={{ flex: 1, minHeight: 0, flexDirection: 'column', gap: spacing.sm }}>
         <QuickActions
+          show={['where-to', 'home', 'work']}
           focus={focus}
           onWhereTo={() => openSearch()}
           onHome={() => startSaved('home')}
           onWork={() => startSaved('work')}
           onCall={openContacts}
-          callSubtitle={lastContact?.name}
           homeSubtitle={homePlace ? (homePlace.subtitle ?? homePlace.name) : 'Set Home'}
           workSubtitle={workPlace ? (workPlace.subtitle ?? workPlace.name) : 'Set Work'}
         />
 
-        <View style={{ flex: 2, minHeight: 0, justifyContent: 'center' }}>
-          <MediaCard
-            variant="full"
-            focus={focus}
-            playing={playing}
-            track={TRACKS[trackIndex]}
-            onTogglePlay={toggleMedia}
-            onPrevious={prevTrack}
-            onNext={nextTrack}
-          />
-        </View>
-
+        <CallSection
+          fill={3}
+          status={callStatus}
+          renderCall={(view) => <CallCard view={view} large />}
+          media={
+            <>
+              <QuickActions
+                show={['call']}
+                focus={focus}
+                onWhereTo={() => openSearch()}
+                onHome={() => startSaved('home')}
+                onWork={() => startSaved('work')}
+                onCall={openContacts}
+                callSubtitle={lastContact?.name}
+              />
+              <View style={{ flex: 2, minHeight: 0, justifyContent: 'center' }}>
+                <MediaCard
+                  variant="full"
+                  focus={focus}
+                  playing={playing}
+                  track={TRACKS[trackIndex]}
+                  onTogglePlay={toggleMedia}
+                  onPrevious={prevTrack}
+                  onNext={nextTrack}
+                />
+              </View>
+            </>
+          }
+        />
       </View>
     </AppShell>
   );

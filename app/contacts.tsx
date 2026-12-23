@@ -8,6 +8,7 @@ import { MenuRow, type MenuRowProps } from '../src/components/MenuRow';
 import { useFocusScope } from '../src/input/useFocusScope';
 import { dialContact } from '../src/services/calls';
 import { MAX_FAVOURITES, useAppStore } from '../src/store/appStore';
+import { consumeCallBack } from '../src/store/callStore';
 import { spacing, type, useTheme } from '../src/theme/tokens';
 
 type Picking = { kind: 'call' } | { kind: 'add' } | { kind: 'replace'; id: string };
@@ -103,7 +104,7 @@ export default function ContactsScreen() {
         icon: 'check',
         color: colors.success,
         title: 'Done editing',
-        subtitle: 'Back to contacts',
+        subtitle: 'Back to the list',
         onPress: back,
       }),
     ];
@@ -179,7 +180,7 @@ export default function ContactsScreen() {
   useEffect(() => {
     if (picking || (!editing && !managing)) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      back();
+      if (!consumeCallBack()) back();
       return true;
     });
     return () => sub.remove();
@@ -212,7 +213,7 @@ export default function ContactsScreen() {
       ) : (
         <View style={{ flex: 1, gap: spacing.sm }}>
           <Text style={[type.titleLg, { color: colors.onSurface }]}>
-            {managing ? managing.name : editing ? 'Edit favourites' : 'Recent Contacts'}
+            {managing ? managing.name : editing ? 'Edit favourites' : 'Call someone?'}
           </Text>
           {!!error && <Text style={[type.bodySm, { color: colors.error }]}>{error}</Text>}
           <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: 4, gap: spacing.md }}>

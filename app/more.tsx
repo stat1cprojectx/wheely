@@ -10,6 +10,7 @@ import { useFocusScope } from '../src/input/useFocusScope';
 import type { PlaceResult } from '../src/services/routing';
 import { storeSavedPlace, type SavedKind } from '../src/services/savedPlaces';
 import { useAppStore } from '../src/store/appStore';
+import { consumeCallBack } from '../src/store/callStore';
 import { spacing, useTheme } from '../src/theme/tokens';
 
 const ORDER = ['phone', 'home', 'work', 'settings', 'go-back'];
@@ -38,6 +39,7 @@ export default function MoreScreen() {
   useEffect(() => {
     if (!editing) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (consumeCallBack()) return true;
       if (pickingOnMap) setPickingOnMap(false);
       else setEditing(null);
       return true;
@@ -75,7 +77,7 @@ export default function MoreScreen() {
               focus={focus}
               icon="call"
               iconColor={colors.success}
-              title="Phone & Recent Contacts"
+              title="Call someone?"
               subtitle={lastContact?.name ?? 'Favourites & phone contacts'}
               trailingColor={colors.onSurfaceVariant}
               onPress={() => router.push('/contacts')}

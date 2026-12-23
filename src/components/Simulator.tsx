@@ -25,7 +25,11 @@ export function Simulator() {
   // Stands in for a real call, which Expo Go cannot detect.
   const toggleCall = () => {
     if (onCall) useCallStore.getState().end();
-    else useCallStore.getState().ring('Test caller', '+91 00000 00000');
+    else {
+      // The first favourite, so a real name and photo show up.
+      const favourite = [...useAppStore.getState().favourites].sort((a, b) => a.name.localeCompare(b.name))[0];
+      useCallStore.getState().ring(favourite?.name ?? 'Test caller', favourite?.number ?? '+91 00000 00000');
+    }
   };
 
   if (!show) return null;

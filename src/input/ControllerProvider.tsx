@@ -11,6 +11,7 @@ import React, {
   type ReactNode,
 } from 'react';
 import { isExpoGo as detectExpoGo } from '../config/runtime';
+import { callInputBlocked, isCallLive, useCallStore, type CallFocus } from '../store/callStore';
 import type { ButtonEvent, ScopeRef } from './types';
 
 type ControllerContextValue = {
@@ -88,9 +89,11 @@ export function ControllerProvider({ children }: { children: ReactNode }) {
     const active = Array.from(scopes.current.values()).sort(
       (a, b) => b.priority - a.priority || b.seq - a.seq,
     )[0];
-    if (!active) return;
+    const call = useCallStore.getState();
+    const onCall = isCallLive(call.status);
+    if (!active && !onCall) return;
 
-    const config = active.ref.current;
+    const config = active?.ref.current;
     setLastEvent(event);
     setLastSource(source);
 
@@ -102,25 +105,46 @@ export function ControllerProvider({ children }: { children: ReactNode }) {
       // Haptics are a nice-to-have on the bike.
     }
 
+    // A double press must not answer then hang up, or hang up then act on the screen.
+    if (callInputBlocked()) return;
+
+    // A live call is handled here, so it behaves the same on every screen.
+    // Ringing takes all buttons; once answered, Hang up joins the screen's order.
+    const ringing = call.status === 'incoming';
+    const focusedId = call.focus ? `call-${call.focus}` : (config?.focusedId ?? null);
+
     if (event === 'back') {
-      config.onBack?.();
+      if (onCall) call.end();
+      else config?.onBack?.();
       return;
     }
 
     if (event === 'up' || event === 'down') {
-      if (config.onMove?.(event, config.focusedId) === true) return;
-      const order = config.order;
+      if (!onCall && config?.onMove?.(event, config.focusedId) === true) return;
+      let order = config?.order ?? [];
+      if (ringing) order = ['call-answer', 'call-hangup'];
+      // Screens may place Hang up themselves; otherwise it comes last.
+      else if (onCall && !order.includes('call-hangup')) order = [...order, 'call-hangup'];
       if (order.length === 0) return;
-      const current = config.focusedId ? order.indexOf(config.focusedId) : -1;
+      const current = focusedId ? order.indexOf(focusedId) : -1;
       const step = event === 'down' ? 1 : -1;
-      const nextIndex = (current + step + order.length) % order.length;
-      const next = order[nextIndex];
-      config.setFocusedId(next);
-      config.onFocusChange?.(next);
+      const next = order[(current + step + order.length) % order.length];
+      if (onCall && next.startsWith('call-')) {
+        call.setFocus(next.slice('call-'.length) as CallFocus);
+        return;
+      }
+      if (onCall) call.setFocus(null);
+      config?.setFocusedId(next);
+      config?.onFocusChange?.(next);
       return;
     }
 
-    config.onEnter?.(config.focusedId);
+    if (onCall) {
+      if (focusedId === 'call-answer') return call.answer();
+      if (focusedId === 'call-hangup') return call.end();
+      if (ringing) return;
+    }
+    config?.onEnter?.(config.focusedId);
   }, []);
 
   const onButton = useCallback((event: ButtonEvent) => dispatch(event, 'hid'), [dispatch]);
