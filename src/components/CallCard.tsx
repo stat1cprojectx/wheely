@@ -83,10 +83,13 @@ export function CallCard({ view, large = false, inMediaSlot = false }: Props) {
   }, [answeredAt]);
 
   const seconds = start == null ? 0 : Math.max(0, Math.floor((now - start) / 1000));
+  const outgoing = useCallStore((s) => s.outgoing);
+  const problem = useCallStore((s) => s.problem);
   const heading =
-    view === 'incoming'
+    problem ??
+    (view === 'incoming'
       ? 'Incoming call'
-      : `On call • ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+      : `${outgoing ? 'Outgoing call' : 'On call'} • ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`);
 
   const button = (
     action: 'answer' | 'hangup',

@@ -12,6 +12,7 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AppErrorBoundary } from '../src/components/AppErrorBoundary';
 import { CallHost } from '../src/components/CallHost';
+import { PhoneBridge } from '../src/components/PhoneBridge';
 import { ControllerProvider } from '../src/input/ControllerProvider';
 import {
   lockSlide,
@@ -70,6 +71,7 @@ export default function RootLayout() {
             <Stack.Screen name="controller" />
           </Stack>
           <CallHost />
+          <PhoneBridge />
         </ControllerProvider>
       </GestureHandlerRootView>
     </AppErrorBoundary>

@@ -1,6 +1,7 @@
-import { AppState, Linking, type NativeEventSubscription } from 'react-native';
+import { AppState, Linking, PermissionsAndroid, type NativeEventSubscription } from 'react-native';
 import { useAppStore } from '../store/appStore';
 import { useCallStore } from '../store/callStore';
+import { phoneCalls } from './phone';
 
 let returnWatch: NativeEventSubscription | null = null;
 
@@ -30,20 +31,26 @@ export function phoneKey(number: string) {
 }
 
 /**
- * Opens the rider's phone app with the number filled in. Expo Go has no
- * CALL_PHONE permission, so the call itself is placed from there.
+ * Calls straight away when Wheely has the permission. Otherwise (Expo Go, or
+ * calls not set up) opens the rider's phone app with the number filled in.
  */
 export async function dialContact({ name, number }: { name: string; number: string }) {
   const dialable = number.replace(/[^\d+*#,;]/g, '');
   if (!dialable) throw new Error('This contact has no number that can be dialled.');
-  useCallStore.getState().openDialer();
-  watchForReturn();
-  try {
-    await Linking.openURL(`tel:${dialable.replace(/#/g, '%23')}`);
-  } catch {
-    stopWatching();
-    if (useCallStore.getState().status === 'dialer') useCallStore.getState().end();
-    throw new Error('Could not open the phone app.');
+  const phone = phoneCalls();
+  if (phone && (await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.CALL_PHONE))) {
+    useCallStore.getState().setDialled({ name, number });
+    if (!phone.call(dialable)) throw new Error('Could not place the call.');
+  } else {
+    useCallStore.getState().openDialer();
+    watchForReturn();
+    try {
+      await Linking.openURL(`tel:${dialable.replace(/#/g, '%23')}`);
+    } catch {
+      stopWatching();
+      if (useCallStore.getState().status === 'dialer') useCallStore.getState().end();
+      throw new Error('Could not open the phone app.');
+    }
   }
   useAppStore.getState().setLastContact({ name, number });
 }

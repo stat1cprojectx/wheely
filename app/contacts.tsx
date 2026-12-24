@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { BackHandler, ScrollView, Text, View } from 'react-native';
+import { BackHandler, Linking, ScrollView, Text, View } from 'react-native';
 import { AppShell } from '../src/components/AppShell';
 import { BackDock } from '../src/components/BackDock';
 import { ContactPicker } from '../src/components/ContactPicker';
@@ -8,6 +8,7 @@ import { MenuRow, type MenuRowProps } from '../src/components/MenuRow';
 import { SlideSwap } from '../src/components/SlideSwap';
 import { useFocusScope } from '../src/input/useFocusScope';
 import { dialContact } from '../src/services/calls';
+import { setUpPhoneCalls, usePhoneStore } from '../src/services/phone';
 import { MAX_FAVOURITES, useAppStore } from '../src/store/appStore';
 import { consumeCallBack } from '../src/store/callStore';
 import { spacing, type, useTheme } from '../src/theme/tokens';
@@ -21,6 +22,7 @@ export default function ContactsScreen() {
   const { colors } = useTheme();
   const favourites = useAppStore((s) => s.favourites);
   const lastContact = useAppStore((s) => s.lastContact);
+  const phoneSetup = usePhoneStore((s) => s.setup);
   const addFavourite = useAppStore((s) => s.addFavourite);
   const replaceFavourite = useAppStore((s) => s.replaceFavourite);
   const removeFavourite = useAppStore((s) => s.removeFavourite);
@@ -111,6 +113,32 @@ export default function ContactsScreen() {
     ];
   } else {
     rows = [
+      // Shown until real calls work from the bike; gone afterwards.
+      ...(phoneSetup === 'permissions' || phoneSetup === 'overlay'
+        ? [
+            row({
+              id: 'setup',
+              icon: 'phonelink-setup',
+              color: colors.tertiary,
+              title: 'Set up bike calls',
+              subtitle: phoneSetup === 'permissions' ? 'Allow phone access' : 'Allow display over other apps',
+              onPress: () => {
+                setUpPhoneCalls().catch(() => setError('Could not set up calls.'));
+              },
+            }),
+            // Android blocks some settings for apps installed from an APK.
+            row({
+              id: 'restricted',
+              icon: 'help-outline',
+              color: colors.tertiary,
+              title: 'Option greyed out?',
+              subtitle: 'App info ⋮ Allow restricted settings',
+              onPress: () => {
+                Linking.openSettings().catch(() => setError('Could not open app info.'));
+              },
+            }),
+          ]
+        : []),
       ...(lastContact
         ? [
             row({

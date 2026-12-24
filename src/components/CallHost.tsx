@@ -17,6 +17,7 @@ function speech(): Speech | null {
 export function CallHost() {
   const status = useCallStore((s) => s.status);
   const ringId = useCallStore((s) => s.ringId);
+  const changedAt = useCallStore((s) => s.changedAt);
 
   // Say who is calling while it rings, so the rider needn't look down.
   useEffect(() => {
@@ -32,11 +33,12 @@ export function CallHost() {
 
   // For screens without a Back handler of their own. Handlers added later run
   // first, so screens that have one call consumeCallBack themselves.
+  const called = changedAt > 0;
   useEffect(() => {
-    if (ringId === 0) return;
+    if (!called) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', consumeCallBack);
     return () => sub.remove();
-  }, [ringId]);
+  }, [called]);
 
   return null;
 }
