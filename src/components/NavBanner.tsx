@@ -1,6 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Text, View } from 'react-native';
 import { formatDistance, type RouteStep } from '../services/routing';
+import { turnIcon } from '../services/turnIcon';
 import { radius, spacing, type, useTheme } from '../theme/tokens';
 
 type Props = {
@@ -35,7 +36,7 @@ export function NavBanner({ step, distanceToTurn, destination, units }: Props) {
           justifyContent: 'center',
         }}
       >
-        <MaterialIcons name="merge" size={26} color={colors.onPrimaryContainer} />
+        <MaterialIcons name={turnIcon(step?.maneuver)} size={26} color={colors.onPrimaryContainer} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm }}>

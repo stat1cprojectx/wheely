@@ -11,13 +11,12 @@ export const ROAD_NAME_MIN_ZOOM = 18;
 
 /** [km/h, map zoom]; the camera glides between these. Higher zoom is closer. */
 const SPEED_ZOOMS = [
-  [5, 19.5],
-  [12.5, 19.25],
-  [20, 18.75],
-  [32, 18],
-  [47, 17.25],
-  [62, 16.5],
-  [80, 16],
+  [10, 20],
+  [20, 19.5],
+  [30, 19],
+  [50, 18.25],
+  [65, 17.25],
+  [80, 16.5],
   [100, 15.5],
 ] as const;
 
@@ -62,7 +61,7 @@ export function adaptiveNavCamera(speedMps: number, previousZoom?: number) {
 
   // Keep the rider about the same distance below the centre on screen at any zoom.
   const metersPerDp = 152500 / 2 ** zoom;
-  const lookAheadMeters = Math.round(Math.min(160, Math.max(20, 100 * metersPerDp)));
+  const lookAheadMeters = Math.round(Math.min(160, Math.max(12, 100 * metersPerDp)));
 
   return { zoom, lookAheadMeters };
 }

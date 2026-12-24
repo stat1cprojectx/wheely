@@ -5,6 +5,8 @@
   },
   "build": {
     "development": {
+      "autoIncrement": true,
+      "env": { "EXPO_PUBLIC_BUILD_PROFILE": "development" },
       "developmentClient": true,
       "distribution": "internal",
       "environment": "development",
@@ -13,6 +15,8 @@
       }
     },
     "preview": {
+      "autoIncrement": true,
+      "env": { "EXPO_PUBLIC_BUILD_PROFILE": "preview" },
       "distribution": "internal",
       "environment": "development",
       "android": {

@@ -174,7 +174,7 @@ export function RealMap({
           if (details.isGesture) detectManualRotation();
         }}
       >
-        <UrlTile urlTemplate={tileUrl} maximumZ={19} tileSize={256} />
+        <UrlTile urlTemplate={tileUrl} maximumZ={20} maximumNativeZ={19} tileSize={256} />
         {traveledRoute.length > 1 && (
           <>
             <Polyline coordinates={traveledRoute} strokeWidth={8} strokeColor={map.routeTraveledHalo} />

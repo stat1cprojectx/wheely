@@ -530,11 +530,11 @@ export async function identifyMapPlace(
 // roads that make for an uninterrupted ride. Neither API exposes traffic-light
 // counts, so intersection/step density and short-step frequency are the proxy.
 const LOCAL_ROAD_PATTERN =
-  /\b(residential|local|gully|service|alley|lane|ln|court|ct|place|pl|terrace|ter|close|cul[- ]?de[- ]?sac|drive|dr|private|track|path|walkway|subdivision)\b/i;
+  /\b(residential|local|gully|service|alley|lane|ln|court|ct|place|pl|terrace|ter|close|cul[- ]?de[- ]?sac|drive|dr(?!\.?\s*[a-z])|private|track|path|walkway|subdivision)\b/i;
 const ARTERIAL_PATTERN =
   /\b(highway|freeway|expressway|motorway|parkway|boulevard|blvd|arterial|bypass|ring road|turnpike|trunk|interstate|state route|us route|national highway)\b/i;
 const INTERSECTION_MANEUVER_PATTERN =
-  /\bturn|roundabout|fork|merge|ramp|exit|traffic circle|rotate|crossroads/i;
+  /\bturn|u-?turn|roundabout|fork|merge|ramp|exit|traffic circle|rotate|crossroads/i;
 
 /** Lower is better: penalizes signal-dense grids and local/gully roads. */
 export function rideQualityPenalty(plan: RoutePlan): number {
@@ -625,10 +625,14 @@ function buildStepDistances(coordinates: LatLng[], steps: RouteStep[]): number[]
   for (let i = 0; i < coordinates.length - 1; i += 1) {
     cumulative.push(cumulative[i] + distanceMeters(coordinates[i], coordinates[i + 1]));
   }
+  // Where each step should fall going by step lengths, to tell apart legs that
+  // share a stretch of road (the two sides of a U-turn).
+  const stepTotal = steps.reduce((sum, step) => sum + step.distanceMeters, 0);
+  const scale = stepTotal > 0 ? cumulative[cumulative.length - 1] / stepTotal : 1;
+  let expected = 0;
   let last = 0;
   return steps.map((step) => {
-    let best = Infinity;
-    let bestMeters = 0;
+    const matches: { meters: number; distance: number }[] = [];
     for (let i = 0; i < coordinates.length - 1; i += 1) {
       const a = coordinates[i];
       const b = coordinates[i + 1];
@@ -653,12 +657,18 @@ function buildStepDistances(coordinates: LatLng[], steps: RouteStep[]): number[]
         longitude: a.longitude + (b.longitude - a.longitude) * ratio,
       };
       const distance = distanceMeters(step.location, projected);
-      if (distance < best) {
-        best = distance;
-        bestMeters = cumulative[i] + (cumulative[i + 1] - cumulative[i]) * ratio;
-      }
+      const meters = cumulative[i] + (cumulative[i + 1] - cumulative[i]) * ratio;
+      // Steps run in order, so never match behind the previous one.
+      if (meters >= last - 1) matches.push({ meters, distance });
     }
-    last = Math.max(last, bestMeters);
+    const nearest = matches.reduce((min, match) => Math.min(min, match.distance), Infinity);
+    let best: number | null = null;
+    for (const { meters, distance } of matches) {
+      if (distance > nearest + 10) continue;
+      if (best == null || Math.abs(meters - expected) < Math.abs(best - expected)) best = meters;
+    }
+    last = Math.max(last, best ?? last);
+    expected += step.distanceMeters * scale;
     return last;
   });
 }

@@ -526,8 +526,23 @@ export default function NavigationScreen() {
       ? distanceMeters(riderPoint, destinationPlace.coordinate)
       : 0;
 
-  const nextStep = route?.steps[Math.min(activeStepIndex, route.steps.length - 1)] ?? null;
-  const distanceToTurn = nextStep && current ? distanceMeters(current, nextStep.location) : 0;
+  const stepIndex = route ? Math.min(activeStepIndex, route.steps.length - 1) : 0;
+  const stepMeters = route?.stepDistances[stepIndex];
+  // Google routes have no "arrive" step: past the last turn, point at the end.
+  const pastLastTurn =
+    !!route && !!projection && stepIndex === route.steps.length - 1 && stepMeters != null &&
+    projection.distanceFromStart > stepMeters + TURN_ADVANCE_METERS;
+  const nextStep = !route
+    ? null
+    : pastLastTurn
+      ? { ...route.steps[stepIndex], instruction: `Arrive at ${destination}`, maneuver: 'arrive', road: undefined }
+      : (route.steps[stepIndex] ?? null);
+  // Measured along the road: a U-turn can be far to ride yet close in a straight line.
+  const distanceToTurn = pastLastTurn
+    ? projection.remainingMeters
+    : projection && stepMeters != null
+      ? Math.max(0, stepMeters - projection.distanceFromStart)
+      : nextStep && current ? distanceMeters(current, nextStep.location) : 0;
 
   const activeDistance = projection?.remainingMeters ?? Math.max(0, (route?.distanceMeters ?? 0) - coveredDistance);
   const activeDuration = route

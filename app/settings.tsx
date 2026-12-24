@@ -6,6 +6,7 @@ import { AppShell } from '../src/components/AppShell';
 import { BackDock } from '../src/components/BackDock';
 import { SettingsRow } from '../src/components/SettingsRow';
 import { TogglePill } from '../src/components/TogglePill';
+import { buildLabel } from '../src/config/buildInfo';
 import { BIKE_STATE_TEXT } from '../src/input/bikeButtons';
 import { useFocusScope } from '../src/input/useFocusScope';
 import { useAppStore } from '../src/store/appStore';
@@ -113,7 +114,7 @@ export default function SettingsScreen() {
             <Text style={[type.bodyMd, { color: colors.onSurfaceVariant }]}>Display, audio, connections</Text>
           </View>
           <View style={{ borderRadius: radius.md, borderWidth: 1, borderColor: colors.outlineVariant, backgroundColor: colors.surfaceContainerHigh, paddingHorizontal: spacing.md, paddingVertical: spacing.xs }}>
-            <Text style={[type.monoSml, { color: colors.primary }]}>v1.0</Text>
+            <Text style={[type.monoSml, { color: colors.primary }]}>{buildLabel()}</Text>
           </View>
         </View>
 
