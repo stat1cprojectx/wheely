@@ -12,6 +12,8 @@ import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AppErrorBoundary } from '../src/components/AppErrorBoundary';
 import { CallHost } from '../src/components/CallHost';
+import { MediaBridge } from '../src/components/MediaBridge';
+import { MusicAppPicker } from '../src/components/MusicAppPicker';
 import { PhoneBridge } from '../src/components/PhoneBridge';
 import { ControllerProvider } from '../src/input/ControllerProvider';
 import {
@@ -70,7 +72,9 @@ export default function RootLayout() {
             <Stack.Screen name="settings" />
             <Stack.Screen name="controller" />
           </Stack>
+          <MusicAppPicker />
           <CallHost />
+          <MediaBridge />
           <PhoneBridge />
         </ControllerProvider>
       </GestureHandlerRootView>

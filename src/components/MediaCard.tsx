@@ -2,6 +2,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import type { FocusApi } from '../input/useFocusScope';
+import { useMediaStore } from '../services/media';
 import { useAppStore } from '../store/appStore';
 import { controlHeight, mediaCardHeight, radius, spacing, type, useTheme } from '../theme/tokens';
 import { Focusable } from './Focusable';
@@ -13,7 +14,6 @@ type Props = {
   onTogglePlay: () => void;
   onPrevious?: () => void;
   onNext?: () => void;
-  track?: { title: string; artist: string };
 };
 
 function Artwork({ size = 56, iconSize = 28 }: { size?: number; iconSize?: number }) {
@@ -36,9 +36,11 @@ function Artwork({ size = 56, iconSize = 28 }: { size?: number; iconSize?: numbe
   );
 }
 
-export function MediaCard({ focus, variant = 'card', playing, onTogglePlay, onPrevious, onNext, track }: Props) {
+export function MediaCard({ focus, variant = 'card', playing, onTogglePlay, onPrevious, onNext }: Props) {
   const { colors } = useTheme();
   const started = useAppStore((s) => s.mediaStarted);
+  // Takes the title's place while a music app is being started, or if it fails.
+  const status = useMediaStore((s) => s.status);
   const [rowHeight, setRowHeight] = useState(136);
   const artSize = Math.min(136, Math.max(48, Math.floor(rowHeight)));
   const sideControlSize = Math.min(56, artSize);
@@ -96,7 +98,7 @@ export function MediaCard({ focus, variant = 'card', playing, onTogglePlay, onPr
         }}
       >
         <MaterialIcons name="play-arrow" size={24} color={colors.onPrimary} />
-        <Text style={[type.titleMd, { color: colors.onPrimary }]}>PLAY SONGS</Text>
+        <Text style={[type.titleMd, { color: colors.onPrimary }]} numberOfLines={1}>{status ?? 'PLAY SONGS'}</Text>
       </Focusable>
     );
   }
@@ -114,14 +116,9 @@ export function MediaCard({ focus, variant = 'card', playing, onTogglePlay, onPr
           paddingHorizontal: spacing.md,
         }}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>Recent media • Spotify</Text>
-          <MaterialIcons name="graphic-eq" size={18} color={colors.onSurfaceVariant} />
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[type.titleMd, { color: colors.onSurface }]} numberOfLines={1}>Everything In Its Right Place</Text>
-            <Text style={[type.bodyMd, { color: colors.onSurfaceVariant }]} numberOfLines={1}>Radiohead</Text>
+            <Text style={[type.titleMd, { color: colors.onSurface }]} numberOfLines={2}>{status ?? 'Music'}</Text>
           </View>
           {control('prev', 'Previous track', 'skip-previous', 48, 24, colors.surfaceContainerHigh, colors.onSurface, onPrevious, 48)}
           {control('play', playing ? 'Pause' : 'Play', playing ? 'pause' : 'play-arrow', 60, 32, colors.primary, colors.onPrimary, onTogglePlay, 60)}
@@ -167,22 +164,9 @@ export function MediaCard({ focus, variant = 'card', playing, onTogglePlay, onPr
           borderTopColor: colors.outlineVariant,
           paddingTop: spacing.sm,
           paddingHorizontal: spacing.xs,
-          flexDirection: 'row',
-          alignItems: 'flex-end',
-          justifyContent: 'space-between',
-          gap: spacing.md,
         }}
       >
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={[type.headlineMd, { color: colors.onSurface }]} numberOfLines={1}>
-            {track?.title ?? 'Everything In Its Right Place'}
-          </Text>
-          <Text style={[type.bodyMd, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
-            {track?.artist ?? 'Radiohead • Kid A'}
-          </Text>
-        </View>
-        {/* Android clips the last letter of this font without the spare width. */}
-        <Text style={[type.monoSml, { color: colors.primary, flexShrink: 0, minWidth: 56, textAlign: 'right' }]}>Spotify</Text>
+        <Text style={[type.headlineMd, { color: colors.onSurface }]} numberOfLines={1}>{status ?? 'Music'}</Text>
       </View>
     </View>
   );

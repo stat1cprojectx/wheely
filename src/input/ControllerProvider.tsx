@@ -12,6 +12,7 @@ import React, {
 } from 'react';
 import { isExpoGo as detectExpoGo } from '../config/runtime';
 import { slideLocked } from '../navigation/transitions';
+import { playClick } from '../services/media';
 import { callInputBlocked, isCallLive, releaseRinging, useCallStore, type CallFocus } from '../store/callStore';
 import { BikeBridge } from './BikeBridge';
 import type { ButtonEvent, ScopeRef } from './types';
@@ -113,6 +114,9 @@ export function ControllerProvider({ children }: { children: ReactNode }) {
     const onCallButton = onCall && call.focus !== null;
     // Mid-slide, only presses on a call button get through.
     if (slideLocked() && (event === 'back' || !onCallButton)) return;
+
+    // Silent over a caller's voice, and only for presses that are acted on.
+    if (!onCall) playClick(event);
 
     const focusedId = onCallButton ? `call-${call.focus}` : (config?.focusedId ?? null);
 

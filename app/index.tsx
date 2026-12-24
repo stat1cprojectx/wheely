@@ -1,5 +1,4 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
 import { View } from 'react-native';
 import { AppShell } from '../src/components/AppShell';
 import { CallCard } from '../src/components/CallCard';
@@ -8,15 +7,10 @@ import { Dock } from '../src/components/Dock';
 import { MediaCard } from '../src/components/MediaCard';
 import { QuickActions } from '../src/components/QuickActions';
 import { useFocusScope } from '../src/input/useFocusScope';
+import { skipTrack, togglePlayback } from '../src/services/media';
 import { useAppStore } from '../src/store/appStore';
 import { isCallLive, useCallStore } from '../src/store/callStore';
 import { spacing } from '../src/theme/tokens';
-
-const TRACKS = [
-  { title: 'Everything In Its Right Place', artist: 'Radiohead • Kid A' },
-  { title: 'Midnight City', artist: "M83 • Hurry Up, We're Dreaming" },
-  { title: 'Nightcall', artist: 'Kavinsky • OutRun' },
-];
 
 const ORDER = ['where-to', 'home', 'work', 'call', 'prev', 'play', 'next', 'more'];
 // The call card covers the contacts tile and media; the trip cards stay usable.
@@ -28,13 +22,8 @@ export default function LandingScreen() {
   const workPlace = useAppStore((s) => s.workPlace);
   const setDestination = useAppStore((s) => s.setDestination);
   const playing = useAppStore((s) => s.mediaPlaying);
-  const toggleMedia = useAppStore((s) => s.toggleMedia);
   const lastContact = useAppStore((s) => s.lastContact);
   const callStatus = useCallStore((s) => s.status);
-  const [trackIndex, setTrackIndex] = useState(0);
-  const prevTrack = () => setTrackIndex((i) => (i - 1 + TRACKS.length) % TRACKS.length);
-  const nextTrack = () => setTrackIndex((i) => (i + 1) % TRACKS.length);
-
   // All destination search, map picking, preview, and riding live on
   // /navigation; landing stays a clean stacked menu of shortcuts, media, and dock.
   const openSearch = (initialQuery?: string, saveAs?: 'home' | 'work') => {
@@ -83,9 +72,9 @@ export default function LandingScreen() {
         case 'home': startSaved('home'); return;
         case 'work': startSaved('work'); return;
         case 'call': openContacts(); return;
-        case 'prev': prevTrack(); return;
-        case 'play': toggleMedia(); return;
-        case 'next': nextTrack(); return;
+        case 'prev': skipTrack('previous'); return;
+        case 'play': togglePlayback(); return;
+        case 'next': skipTrack('next'); return;
         case 'more': openMore(); return;
       }
     },
@@ -129,10 +118,9 @@ export default function LandingScreen() {
                   variant="full"
                   focus={focus}
                   playing={playing}
-                  track={TRACKS[trackIndex]}
-                  onTogglePlay={toggleMedia}
-                  onPrevious={prevTrack}
-                  onNext={nextTrack}
+                  onTogglePlay={togglePlayback}
+                  onPrevious={() => skipTrack('previous')}
+                  onNext={() => skipTrack('next')}
                 />
               </View>
             </>

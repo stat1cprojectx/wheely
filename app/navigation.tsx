@@ -17,6 +17,7 @@ import { RoutePreview } from '../src/components/RoutePreview';
 import { SlideSwap } from '../src/components/SlideSwap';
 import { useFocusScope, type FocusApi } from '../src/input/useFocusScope';
 import { adaptiveNavCamera } from '../src/services/camera';
+import { closeMusicPicker, skipTrack, togglePlayback } from '../src/services/media';
 import { getCurrentLocation, watchLocation, type LatLng } from '../src/services/location';
 import {
   bearingBetween,
@@ -146,7 +147,6 @@ export default function NavigationScreen() {
   const [recenterToken, setRecenterToken] = useState(0);
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const playing = useAppStore((s) => s.mediaPlaying);
-  const toggleMedia = useAppStore((s) => s.toggleMedia);
   const mediaStarted = useAppStore((s) => s.mediaStarted);
   const callStatus = useCallStore((s) => s.status);
   const [voiceOn, setVoiceOn] = useState(true);
@@ -816,6 +816,7 @@ export default function NavigationScreen() {
   // Shared handler for D-pad Back and system back (gesture/hardware).
   const handleBack = useCallback(() => {
     releaseRinging();
+    if (closeMusicPicker()) return true;
     if (mapPickModeRef.current) {
       cancelMapPick();
       return true;
@@ -1011,10 +1012,13 @@ export default function NavigationScreen() {
           toggleSimulation();
           return;
         case 'play':
-          toggleMedia();
+          togglePlayback();
           return;
         case 'prev':
+          skipTrack('previous');
+          return;
         case 'next':
+          skipTrack('next');
           return;
         case 'more':
           openMore();
@@ -1561,7 +1565,9 @@ export default function NavigationScreen() {
                 <MediaCard
                   focus={focus}
                   playing={playing}
-                  onTogglePlay={toggleMedia}
+                  onTogglePlay={togglePlayback}
+                  onPrevious={() => skipTrack('previous')}
+                  onNext={() => skipTrack('next')}
                 />
               }
             />

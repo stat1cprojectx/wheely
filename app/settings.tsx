@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { AppShell } from '../src/components/AppShell';
 import { BackDock } from '../src/components/BackDock';
 import { SettingsRow } from '../src/components/SettingsRow';
@@ -9,10 +9,13 @@ import { TogglePill } from '../src/components/TogglePill';
 import { buildLabel } from '../src/config/buildInfo';
 import { BIKE_STATE_TEXT } from '../src/input/bikeButtons';
 import { useFocusScope } from '../src/input/useFocusScope';
+import { openMusicPicker } from '../src/services/media';
 import { useAppStore } from '../src/store/appStore';
 import { radius, spacing, type, useTheme } from '../src/theme/tokens';
 
-const ORDER = ['theme', 'helmet', 'voice', 'visor', 'units', 'reroute', 'controller', 'go-back'];
+const ORDER = ['theme', 'helmet', 'voice', 'visor', 'units', 'reroute', 'music', 'sounds', 'controller', 'go-back'];
+/** Rows keep this height and the list scrolls. */
+const ROW_HEIGHT = 92;
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -27,6 +30,11 @@ export default function SettingsScreen() {
     autoReroute, toggleAutoReroute,
   } = useAppStore();
   const bikeState = useAppStore((s) => s.bikeState);
+  const musicApp = useAppStore((s) => s.musicApp);
+  const buttonSounds = useAppStore((s) => s.buttonSounds);
+  const toggleButtonSounds = useAppStore((s) => s.toggleButtonSounds);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const rowTops = useRef(new Map<string, number>());
   const [volumeMode, setVolumeMode] = useState(false);
 
   const focus = useFocusScope({
@@ -52,6 +60,8 @@ export default function SettingsScreen() {
         case 'visor': toggleVisorContrast(); return;
         case 'units': toggleUnits(); return;
         case 'reroute': toggleAutoReroute(); return;
+        case 'music': openMusicPicker('settings'); return;
+        case 'sounds': toggleButtonSounds(); return;
         case 'controller': router.push('/controller'); return;
         case 'go-back': router.back(); return;
       }
@@ -65,6 +75,18 @@ export default function SettingsScreen() {
       return true;
     },
   });
+
+  // Keep the highlighted row on screen while moving with the bike buttons.
+  useEffect(() => {
+    const top = focus.focusedId ? rowTops.current.get(focus.focusedId) : undefined;
+    if (top != null) scrollRef.current?.scrollTo({ y: Math.max(0, top - ROW_HEIGHT) });
+  }, [focus.focusedId]);
+
+  const slot = (id: string, row: ReactNode) => (
+    <View style={{ height: ROW_HEIGHT }} onLayout={(event) => rowTops.current.set(id, event.nativeEvent.layout.y)}>
+      {row}
+    </View>
+  );
 
   const themeControl = (
     <View style={{ flexDirection: 'row', borderRadius: radius.md, borderWidth: 1, borderColor: colors.outlineVariant, backgroundColor: colors.surfaceContainerHigh, padding: spacing.xs }}>
@@ -118,92 +140,126 @@ export default function SettingsScreen() {
           </View>
         </View>
 
-        <SettingsRow
-          id="theme"
-          focus={focus}
-          icon="dark-mode"
-          iconColor={colors.onPrimary}
-          iconBackground={colors.primary}
-          title="Theme"
-          subtitle={theme === 'dark' ? 'Dark mode' : 'Light mode'}
-          right={themeControl}
-          onPress={toggleTheme}
-        />
-
-        <SettingsRow
-          id="helmet"
-          focus={focus}
-          icon="headset-mic"
-          iconColor={colors.success}
-          title="Helmet Audio"
-          subtitle={
-            <Text style={[type.bodyMd, { color: colors.onSurfaceVariant }]}>
-              Intercom • <Text style={{ fontFamily: type.monoMd.fontFamily, fontWeight: '600' as const }}>{volume}%</Text>
-            </Text>
-          }
-          focusHint={volumeMode ? '↑ / ↓ volume • Back when done' : 'Enter to adjust with the bike buttons'}
-          right={volumeControl}
-          onPress={() => setVolumeMode((v) => !v)}
-        />
-
-        <SettingsRow
-          id="voice"
-          focus={focus}
-          icon="record-voice-over"
-          iconColor={colors.tertiary}
-          title="Voice Wake Word"
-          subtitle={voiceWake ? 'Hands-free wake word on' : 'Hands-free wake word off'}
-          right={<TogglePill on={voiceWake} />}
-          onPress={toggleVoiceWake}
-        />
-
-        <SettingsRow
-          id="visor"
-          focus={focus}
-          icon="contrast"
-          iconColor={colors.secondary}
-          title="Visor Contrast"
-          subtitle={visorContrast ? 'Bold visor contrast on' : 'Standard contrast'}
-          right={<TogglePill on={visorContrast} />}
-          onPress={toggleVisorContrast}
-        />
-
-        <SettingsRow
-          id="units"
-          focus={focus}
-          icon="speed"
-          iconColor={colors.primary}
-          title="Units"
-          subtitle={units === 'US' ? 'MPH • Miles • °F' : 'KM/H • km • °C'}
-          right={
-            <View style={{ borderRadius: radius.md, borderWidth: 1, borderColor: colors.outlineVariant, backgroundColor: colors.surfaceContainerHigh, paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}>
-              <Text style={[type.monoSml, { color: colors.primary }]}>{units === 'US' ? 'US' : 'METRIC'}</Text>
-            </View>
-          }
-          onPress={toggleUnits}
-        />
-
-        <SettingsRow
-          id="reroute"
-          focus={focus}
-          icon="alt-route"
-          iconColor={colors.success}
-          title="Auto reroute"
-          subtitle={autoReroute ? 'Takes the new route at once' : 'Asks before changing route'}
-          right={<TogglePill on={autoReroute} />}
-          onPress={toggleAutoReroute}
-        />
-
-        <SettingsRow
-          id="controller"
-          focus={focus}
-          icon="bluetooth-connected"
-          iconColor={colors.onSurfaceVariant}
-          title="Controller"
-          subtitle={!hidEnabled ? 'Controls off' : bikeState ? BIKE_STATE_TEXT[bikeState] : 'Bike buttons and remotes'}
-          right={<MaterialIcons name="chevron-right" size={38} color={colors.onSurfaceVariant} />}
-          onPress={() => router.push('/controller')}
-        />
+        <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: spacing.xs, gap: spacing.sm }}>
+        {slot('theme',
+          <SettingsRow
+            id="theme"
+            focus={focus}
+            icon="dark-mode"
+            iconColor={colors.onPrimary}
+            iconBackground={colors.primary}
+            title="Theme"
+            subtitle={theme === 'dark' ? 'Dark mode' : 'Light mode'}
+            right={themeControl}
+            onPress={toggleTheme}
+          />,
+        )}
+        {slot('helmet',
+          <SettingsRow
+            id="helmet"
+            focus={focus}
+            icon="headset-mic"
+            iconColor={colors.success}
+            title="Helmet Audio"
+            subtitle={
+              <Text style={[type.bodyMd, { color: colors.onSurfaceVariant }]}>
+                Intercom • <Text style={{ fontFamily: type.monoMd.fontFamily, fontWeight: '600' as const }}>{volume}%</Text>
+              </Text>
+            }
+            focusHint={volumeMode ? '↑ / ↓ volume • Back when done' : 'Enter to adjust with the bike buttons'}
+            right={volumeControl}
+            onPress={() => setVolumeMode((v) => !v)}
+          />,
+        )}
+        {slot('voice',
+          <SettingsRow
+            id="voice"
+            focus={focus}
+            icon="record-voice-over"
+            iconColor={colors.tertiary}
+            title="Voice Wake Word"
+            subtitle={voiceWake ? 'Hands-free wake word on' : 'Hands-free wake word off'}
+            right={<TogglePill on={voiceWake} />}
+            onPress={toggleVoiceWake}
+          />,
+        )}
+        {slot('visor',
+          <SettingsRow
+            id="visor"
+            focus={focus}
+            icon="contrast"
+            iconColor={colors.secondary}
+            title="Visor Contrast"
+            subtitle={visorContrast ? 'Bold visor contrast on' : 'Standard contrast'}
+            right={<TogglePill on={visorContrast} />}
+            onPress={toggleVisorContrast}
+          />,
+        )}
+        {slot('units',
+          <SettingsRow
+            id="units"
+            focus={focus}
+            icon="speed"
+            iconColor={colors.primary}
+            title="Units"
+            subtitle={units === 'US' ? 'MPH • Miles • °F' : 'KM/H • km • °C'}
+            right={
+              <View style={{ borderRadius: radius.md, borderWidth: 1, borderColor: colors.outlineVariant, backgroundColor: colors.surfaceContainerHigh, paddingHorizontal: spacing.md, paddingVertical: spacing.sm }}>
+                <Text style={[type.monoSml, { color: colors.primary }]}>{units === 'US' ? 'US' : 'METRIC'}</Text>
+              </View>
+            }
+            onPress={toggleUnits}
+          />,
+        )}
+        {slot('reroute',
+          <SettingsRow
+            id="reroute"
+            focus={focus}
+            icon="alt-route"
+            iconColor={colors.success}
+            title="Auto reroute"
+            subtitle={autoReroute ? 'Takes the new route at once' : 'Asks before changing route'}
+            right={<TogglePill on={autoReroute} />}
+            onPress={toggleAutoReroute}
+          />,
+        )}
+        {slot('music',
+          <SettingsRow
+            id="music"
+            focus={focus}
+            icon="library-music"
+            iconColor={colors.tertiary}
+            title="Music app"
+            subtitle={musicApp?.label ?? 'Asked on first Play'}
+            right={<MaterialIcons name="chevron-right" size={38} color={colors.onSurfaceVariant} />}
+            onPress={() => openMusicPicker('settings')}
+          />,
+        )}
+        {slot('sounds',
+          <SettingsRow
+            id="sounds"
+            focus={focus}
+            icon="volume-up"
+            iconColor={colors.secondary}
+            title="Button sounds"
+            subtitle={buttonSounds ? 'Bike buttons click' : 'Bike buttons are silent'}
+            right={<TogglePill on={buttonSounds} />}
+            onPress={toggleButtonSounds}
+          />,
+        )}
+        {slot('controller',
+          <SettingsRow
+            id="controller"
+            focus={focus}
+            icon="bluetooth-connected"
+            iconColor={colors.onSurfaceVariant}
+            title="Controller"
+            subtitle={!hidEnabled ? 'Controls off' : bikeState ? BIKE_STATE_TEXT[bikeState] : 'Bike buttons and remotes'}
+            right={<MaterialIcons name="chevron-right" size={38} color={colors.onSurfaceVariant} />}
+            onPress={() => router.push('/controller')}
+          />,
+        )}
+        </ScrollView>
       </View>
     </AppShell>
   );

@@ -6,6 +6,7 @@ import type {
 } from 'expo-speech-recognition';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PermissionsAndroid, Platform } from 'react-native';
+import { setVoiceListening } from './media';
 
 export type VoiceAvailability = 'ready' | 'expo-go' | 'stale-build';
 
@@ -78,6 +79,11 @@ type VoiceSearchOptions = {
 
 export function useVoiceSearch({ onPartial, onFinal }: VoiceSearchOptions) {
   const [listening, setListening] = useState(false);
+
+  useEffect(() => {
+    setVoiceListening(listening);
+    return () => setVoiceListening(false);
+  }, [listening]);
   const [headsetConnected, setHeadsetConnected] = useState(false);
   const [bluetoothMic, setBluetoothMic] = useState(false);
   const [error, setError] = useState<string | null>(null);

@@ -23,6 +23,11 @@ type AppState = {
   favourites: Favourite[];
   /** Last person called from Wheely. */
   lastContact: Contact | null;
+  /** Preferred music app, started by Play when nothing was paused from Wheely. */
+  musicApp: { id: string; label: string } | null;
+  setMusicApp: (app: { id: string; label: string }) => void;
+  buttonSounds: boolean;
+  toggleButtonSounds: () => void;
   /** Shared by the home and navigation media cards; not saved. */
   mediaPlaying: boolean;
   /** Music has been started this session; until then map screens only offer PLAY SONGS. */
@@ -94,6 +99,10 @@ export const useAppStore = create<AppState>()(
       favourites: [],
       lastContact: null,
       mediaPlaying: false,
+      musicApp: null,
+      setMusicApp: (musicApp) => set({ musicApp }),
+      buttonSounds: true,
+      toggleButtonSounds: () => set((s) => ({ buttonSounds: !s.buttonSounds })),
       mediaStarted: false,
       addFavourite: ({ name, number }) =>
         set((s) =>
@@ -148,6 +157,8 @@ export const useAppStore = create<AppState>()(
         workPlace: s.workPlace,
         favourites: s.favourites,
         lastContact: s.lastContact,
+        musicApp: s.musicApp,
+        buttonSounds: s.buttonSounds,
       }),
     },
   ),

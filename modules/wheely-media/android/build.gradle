@@ -1,0 +1,17 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.wheelymedia'
+version = '0.1.0'
+
+android {
+  namespace 'expo.modules.wheelymedia'
+  sourceSets {
+    main {
+      // The click sounds live with the app's other assets.
+      assets.srcDirs += ['../../../assets/sounds']
+    }
+  }
+}
