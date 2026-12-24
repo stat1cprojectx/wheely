@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { radius as radiusTokens, useTheme } from '../theme/tokens';
 import type { FocusApi } from '../input/useFocusScope';
-import { useCallStore } from '../store/callStore';
+import { isCallLive, useCallStore } from '../store/callStore';
 
 type Props = {
   id: string;
@@ -39,7 +39,7 @@ export function Focusable({
       disabled={disabled}
       onPressIn={() => {
         if (disabled) return;
-        if (!isCallButton && useCallStore.getState().status === 'active') useCallStore.getState().setFocus(null);
+        if (!isCallButton && isCallLive(useCallStore.getState().status)) useCallStore.getState().setFocus(null);
         focus.focus(id);
       }}
       onPress={() => !disabled && onPress?.()}

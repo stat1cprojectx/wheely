@@ -4,7 +4,7 @@ import { ActivityIndicator, BackHandler, FlatList, Text, TextInput, View } from 
 import { useFocusScope } from '../input/useFocusScope';
 import { phoneKey } from '../services/calls';
 import { useAppStore } from '../store/appStore';
-import { consumeCallBack } from '../store/callStore';
+import { releaseRinging } from '../store/callStore';
 import { radius, spacing, type, useTheme } from '../theme/tokens';
 import { Focusable } from './Focusable';
 
@@ -159,7 +159,8 @@ export function ContactPicker({ title, excludeNumbers = [], onPick, onClose }: P
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!consumeCallBack()) back();
+      releaseRinging();
+      back();
       return true;
     });
     return () => sub.remove();

@@ -1,6 +1,7 @@
+import { usePathname } from 'expo-router';
 import { useEffect } from 'react';
-import { BackHandler, Keyboard } from 'react-native';
-import { consumeCallBack, useCallStore } from '../store/callStore';
+import { Keyboard } from 'react-native';
+import { releaseRinging, useCallStore } from '../store/callStore';
 
 type Speech = typeof import('expo-speech');
 
@@ -17,7 +18,7 @@ function speech(): Speech | null {
 export function CallHost() {
   const status = useCallStore((s) => s.status);
   const ringId = useCallStore((s) => s.ringId);
-  const changedAt = useCallStore((s) => s.changedAt);
+  const pathname = usePathname();
 
   // Say who is calling while it rings, so the rider needn't look down.
   useEffect(() => {
@@ -31,14 +32,8 @@ export function CallHost() {
     };
   }, [status, ringId]);
 
-  // For screens without a Back handler of their own. Handlers added later run
-  // first, so screens that have one call consumeCallBack themselves.
-  const called = changedAt > 0;
-  useEffect(() => {
-    if (!called) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', consumeCallBack);
-    return () => sub.remove();
-  }, [called]);
+  // Answer is offered once; a new screen starts on its own button.
+  useEffect(() => releaseRinging(), [pathname]);
 
   return null;
 }

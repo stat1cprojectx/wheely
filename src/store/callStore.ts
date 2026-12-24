@@ -166,13 +166,11 @@ export const isCallLive = (status: CallStatus) => status === 'incoming' || statu
 export const callInputBlocked = () => Date.now() - useCallStore.getState().changedAt < INPUT_GUARD_MS;
 
 /**
- * Call this first in every Android Back handler. Back belongs to a live call,
- * and a repeat press right after hanging up must not also leave the screen.
+ * Call this in every Android Back handler. Back never answers or ends a call;
+ * while ringing it only takes the highlight off the call, so that the screen
+ * gone back to shows its own.
  */
-export function consumeCallBack() {
-  const { status, end } = useCallStore.getState();
-  if (callInputBlocked()) return true;
-  if (!isCallLive(status)) return false;
-  end();
-  return true;
+export function releaseRinging() {
+  const { status, setFocus } = useCallStore.getState();
+  if (status === 'incoming') setFocus(null);
 }

@@ -106,7 +106,14 @@ export function CallCard({ view, large = false, inMediaSlot = false }: Props) {
       }}
       accessibilityLabel={label}
       style={{
-        ...(large ? { flex: 1, height: 80 } : { minWidth: 76, height: 60 }),
+        // Big enough to hit by hand: the media slot's full height, and wider
+        // once Hang up is the only button.
+        ...(large
+          ? { flex: 1, height: 112 }
+          : {
+              width: view === 'incoming' ? 96 : 140,
+              ...(inMediaSlot ? { alignSelf: 'stretch' as const } : { height: 68 }),
+            }),
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor,
@@ -120,7 +127,7 @@ export function CallCard({ view, large = false, inMediaSlot = false }: Props) {
   const buttons = (
     <>
       {view === 'incoming' && button('answer', 'Answer', 'call', colors.success, colors.onSuccess)}
-      {button('hangup', 'Hang up', 'call-end', colors.error, colors.onError)}
+      {button('hangup', view === 'incoming' ? 'Decline' : 'Hang up', 'call-end', colors.error, colors.onError)}
     </>
   );
 
@@ -151,7 +158,7 @@ export function CallCard({ view, large = false, inMediaSlot = false }: Props) {
         frame,
         {
           paddingHorizontal: spacing.md,
-          paddingVertical: spacing.sm,
+          paddingVertical: inMediaSlot ? spacing.sm : spacing.xs,
           flexDirection: 'row',
           alignItems: 'center',
           gap: spacing.sm,

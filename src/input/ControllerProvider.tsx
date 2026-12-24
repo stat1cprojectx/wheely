@@ -12,7 +12,7 @@ import React, {
 } from 'react';
 import { isExpoGo as detectExpoGo } from '../config/runtime';
 import { slideLocked } from '../navigation/transitions';
-import { callInputBlocked, isCallLive, useCallStore, type CallFocus } from '../store/callStore';
+import { callInputBlocked, isCallLive, releaseRinging, useCallStore, type CallFocus } from '../store/callStore';
 import { BikeBridge } from './BikeBridge';
 import type { ButtonEvent, ScopeRef } from './types';
 
@@ -109,29 +109,41 @@ export function ControllerProvider({ children }: { children: ReactNode }) {
 
     // A double press must not answer then hang up, or hang up then act on the screen.
     if (callInputBlocked()) return;
-    if (!onCall && slideLocked()) return;
+    // The call buttons are handled here, so they behave the same on every screen.
+    const onCallButton = onCall && call.focus !== null;
+    // Mid-slide, only presses on a call button get through.
+    if (slideLocked() && (event === 'back' || !onCallButton)) return;
 
-    // A live call is handled here, so it behaves the same on every screen.
-    // Ringing takes all buttons; once answered, Hang up joins the screen's order.
-    const ringing = call.status === 'incoming';
-    const focusedId = call.focus ? `call-${call.focus}` : (config?.focusedId ?? null);
+    const focusedId = onCallButton ? `call-${call.focus}` : (config?.focusedId ?? null);
 
+    // Back only changes screen; it never answers or ends a call.
     if (event === 'back') {
-      if (onCall) call.end();
-      else config?.onBack?.();
+      releaseRinging();
+      config?.onBack?.();
       return;
     }
 
     if (event === 'up' || event === 'down') {
-      if (!onCall && config?.onMove?.(event, config.focusedId) === true) return;
+      if (!onCallButton && config?.onMove?.(event, config.focusedId) === true) return;
       let order = config?.order ?? [];
-      if (ringing) order = ['call-answer', 'call-hangup'];
-      // Screens may place Hang up themselves; otherwise it comes last.
-      else if (onCall && !order.includes('call-hangup')) order = [...order, 'call-hangup'];
+      if (onCall) {
+        // Screens may place Hang up themselves; otherwise it goes above the bottom button.
+        order = [...order];
+        if (!order.includes('call-hangup')) {
+          const bottom = order.findIndex((id) => id === 'go-back' || id === 'more');
+          order.splice(bottom < 0 ? order.length : bottom, 0, 'call-hangup');
+        }
+        // While ringing the card also has Answer, above Decline.
+        if (call.status === 'incoming') order.splice(order.indexOf('call-hangup'), 0, 'call-answer');
+      }
       if (order.length === 0) return;
       const current = focusedId ? order.indexOf(focusedId) : -1;
       const step = event === 'down' ? 1 : -1;
-      const next = order[(current + step + order.length) % order.length];
+      // Coming from a button the call card covers, Down starts at the top.
+      const next =
+        current < 0
+          ? order[step > 0 ? 0 : order.length - 1]
+          : order[(current + step + order.length) % order.length];
       if (onCall && next.startsWith('call-')) {
         call.setFocus(next.slice('call-'.length) as CallFocus);
         return;
@@ -142,11 +154,8 @@ export function ControllerProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    if (onCall) {
-      if (focusedId === 'call-answer') return call.answer();
-      if (focusedId === 'call-hangup') return call.end();
-      if (ringing) return;
-    }
+    if (focusedId === 'call-answer') return call.answer();
+    if (focusedId === 'call-hangup') return call.end();
     config?.onEnter?.(config.focusedId);
   }, []);
 

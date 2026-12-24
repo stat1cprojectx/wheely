@@ -37,7 +37,7 @@ import { PIN_LABEL, storeSavedPlace } from '../src/services/savedPlaces';
 import { createRouteSampler, SIMULATION_SPEED_MPS } from '../src/services/simulation';
 import { useSmoothRider } from '../src/services/useSmoothRider';
 import { useAppStore } from '../src/store/appStore';
-import { consumeCallBack, isCallLive, useCallStore } from '../src/store/callStore';
+import { isCallLive, releaseRinging, useCallStore } from '../src/store/callStore';
 import { useNavigationStore } from '../src/store/navigationStore';
 import { controlHeight, radius, spacing, type, useTheme } from '../src/theme/tokens';
 
@@ -810,15 +810,12 @@ export default function NavigationScreen() {
     setFollow(false);
   }, [clearOffRoute, projection, setFollow]);
 
-  // During a ride the media card becomes the call card.
-  const rideScreen = (phase === 'active' || complete) && !search && !mapPickMode;
-  const showCall = rideScreen && isCallLive(callStatus);
   // Wherever the media card shows, a call takes its place instead of adding a second card.
   const hasMediaSection = !search && !mapPickMode;
 
   // Shared handler for D-pad Back and system back (gesture/hardware).
   const handleBack = useCallback(() => {
-    if (consumeCallBack()) return true;
+    releaseRinging();
     if (mapPickModeRef.current) {
       cancelMapPick();
       return true;
@@ -935,24 +932,25 @@ export default function NavigationScreen() {
     (autoReroute ? rerouteLoading || rerouted : !rerouteDismissed && (!!offRouteSuggested || rerouteLoading));
   const showRerouteActions =
     phase === 'active' && !simulating && !autoReroute && !!offRouteSuggested && !rerouteDismissed;
-  // On the ride screens the buttons stay on the call until it ends.
-  const screenOrder = showCall
-    ? ['call-hangup']
-    : mapPickMode
-      ? mapPickOrder(pendingPin)
-        : isPreview
-          ? isCallLive(callStatus)
-            ? PREVIEW_ORDER.filter((id) => id !== 'prev' && id !== 'next').map((id) => (id === 'play' ? 'call-hangup' : id))
-            : PREVIEW_ORDER
-        : complete
-          ? COMPLETE_ORDER
-          : showRerouteActions
-            ? (follow ? ACTIVE_REROUTE_ORDER : ACTIVE_UNFOLLOW_REROUTE_ORDER)
-            : follow
-              ? ACTIVE_ORDER
-              : ACTIVE_UNFOLLOW_ORDER;
+  const screenOrder = mapPickMode
+    ? mapPickOrder(pendingPin)
+    : isPreview
+      ? PREVIEW_ORDER
+      : complete
+        ? COMPLETE_ORDER
+        : showRerouteActions
+          ? (follow ? ACTIVE_REROUTE_ORDER : ACTIVE_UNFOLLOW_REROUTE_ORDER)
+          : follow
+            ? ACTIVE_ORDER
+            : ACTIVE_UNFOLLOW_ORDER;
+  // A call covers the media card, so Hang up takes its place in the order.
   // PLAY SONGS is a single stop until the media card replaces it.
-  const order = mediaStarted ? screenOrder : screenOrder.filter((id) => id !== 'prev' && id !== 'next');
+  const order =
+    isCallLive(callStatus) && hasMediaSection
+      ? screenOrder.filter((id) => id !== 'prev' && id !== 'next').map((id) => (id === 'play' ? 'call-hangup' : id))
+      : mediaStarted
+        ? screenOrder
+        : screenOrder.filter((id) => id !== 'prev' && id !== 'next');
 
   const openMore = () => router.push('/more');
   // A simulation picks up from where the ride has got to.
@@ -965,9 +963,7 @@ export default function NavigationScreen() {
     id: 'navigation',
     priority: 0,
     order,
-    initial: showCall
-      ? 'call-hangup'
-      : mapPickMode
+    initial: mapPickMode
         ? (pendingPin ? 'pick-confirm' : 'pick-cancel')
         : isPreview
           ? 'start'

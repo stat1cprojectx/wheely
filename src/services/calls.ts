@@ -1,6 +1,6 @@
 import { AppState, Linking, PermissionsAndroid, type NativeEventSubscription } from 'react-native';
 import { useAppStore } from '../store/appStore';
-import { useCallStore } from '../store/callStore';
+import { isCallLive, useCallStore } from '../store/callStore';
 import { phoneCalls } from './phone';
 
 let returnWatch: NativeEventSubscription | null = null;
@@ -37,6 +37,7 @@ export function phoneKey(number: string) {
 export async function dialContact({ name, number }: { name: string; number: string }) {
   const dialable = number.replace(/[^\d+*#,;]/g, '');
   if (!dialable) throw new Error('This contact has no number that can be dialled.');
+  if (isCallLive(useCallStore.getState().status)) throw new Error('Already on a call.');
   const phone = phoneCalls();
   if (phone && (await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.CALL_PHONE))) {
     useCallStore.getState().setDialled({ name, number });

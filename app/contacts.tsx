@@ -10,7 +10,7 @@ import { useFocusScope } from '../src/input/useFocusScope';
 import { dialContact } from '../src/services/calls';
 import { setUpPhoneCalls, usePhoneStore } from '../src/services/phone';
 import { MAX_FAVOURITES, useAppStore } from '../src/store/appStore';
-import { consumeCallBack } from '../src/store/callStore';
+import { releaseRinging, useCallStore } from '../src/store/callStore';
 import { spacing, type, useTheme } from '../src/theme/tokens';
 
 type Picking = { kind: 'call' } | { kind: 'add' } | { kind: 'replace'; id: string };
@@ -30,11 +30,17 @@ export default function ContactsScreen() {
   const [managingId, setManagingId] = useState<string | null>(null);
   const [picking, setPicking] = useState<Picking | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const callStatus = useCallStore((s) => s.status);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const rowTops = useRef(new Map<string, number>());
 
   const sorted = [...favourites].sort((a, b) => a.name.localeCompare(b.name));
   const managing = favourites.find((favourite) => favourite.id === managingId) ?? null;
+
+  // "Already on a call" no longer applies once it ends.
+  useEffect(() => {
+    if (callStatus === 'idle') setError(null);
+  }, [callStatus]);
 
   const call = (contact: { name: string; number: string }) => {
     setError(null);
@@ -209,7 +215,8 @@ export default function ContactsScreen() {
   useEffect(() => {
     if (picking || (!editing && !managing)) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!consumeCallBack()) back();
+      releaseRinging();
+      back();
       return true;
     });
     return () => sub.remove();
