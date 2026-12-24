@@ -15,12 +15,10 @@ type Props = {
   subtitle: ReactNode;
   right?: ReactNode;
   onPress?: () => void;
-  focusHint?: string;
 };
 
-export function SettingsRow({ id, focus, icon, iconColor, iconBackground, title, subtitle, right, onPress, focusHint }: Props) {
+export function SettingsRow({ id, focus, icon, iconColor, iconBackground, title, subtitle, right, onPress }: Props) {
   const { colors } = useTheme();
-  const active = focus.isFocused(id);
 
   return (
     <Focusable
@@ -58,9 +56,6 @@ export function SettingsRow({ id, focus, icon, iconColor, iconBackground, title,
             <Text style={[type.bodyMd, { color: colors.onSurfaceVariant }]} numberOfLines={1}>{subtitle}</Text>
           ) : (
             subtitle
-          )}
-          {active && focusHint && (
-            <Text style={[type.labelSm, { color: colors.primary }]} numberOfLines={1}>{focusHint}</Text>
           )}
         </View>
       </View>

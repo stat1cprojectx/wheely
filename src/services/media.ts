@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { getOptionalNativeModule } from '../config/runtime';
@@ -6,6 +7,9 @@ import { useAppStore } from '../store/appStore';
 import { isCallLive, useCallStore } from '../store/callStore';
 
 export type MusicApp = { id: string; label: string };
+/** `art` is the cover's file and `tint` its darkened colour; empty without a cover. */
+export type Track = { title: string; artist: string; art: string; tint: string };
+type Volume = { level: number; max: number };
 
 type NativeMedia = {
   click: (name: 'move' | 'select' | 'back') => void;
@@ -13,6 +17,12 @@ type NativeMedia = {
   send: (key: 'play' | 'pause' | 'next' | 'previous') => void;
   musicApps: () => Promise<MusicApp[]>;
   startPlayback: (id: string) => Promise<boolean>;
+  // Missing from builds made before Preview 8.
+  hasSongAccess?: () => boolean;
+  openSongAccessSettings?: () => boolean;
+  nowPlaying?: () => Track | null;
+  volume?: () => Volume;
+  setVolume?: (level: number) => number;
 };
 
 /** Null in Expo Go and in builds made before the module existed. */
@@ -20,9 +30,17 @@ export const mediaModule = () =>
   Platform.OS === 'android' ? getOptionalNativeModule<NativeMedia>('WheelyMedia') : null;
 
 /** `picker`: the music app list is open, to play afterwards or just to choose. */
-export const useMediaStore = create<{ status: string | null; picker: 'play' | 'settings' | null }>()(() => ({
+export const useMediaStore = create<{
+  status: string | null;
+  picker: 'play' | 'settings' | null;
+  track: Track | null;
+  /** Whether song names can be read; null where they never can (Expo Go). */
+  songAccess: boolean | null;
+}>()(() => ({
   status: null,
   picker: null,
+  track: null,
+  songAccess: null,
 }));
 
 /** The phone takes a moment to reflect a command; trust the card meanwhile. */
@@ -57,9 +75,60 @@ function show(playing: boolean) {
   useAppStore.getState().setMediaPlaying(playing);
 }
 
-/** Makes the play/pause button match what the phone is really doing. */
+function syncTrack(media: NativeMedia) {
+  if (!media.hasSongAccess || !media.nowPlaying) return;
+  const songAccess = media.hasSongAccess();
+  const track = songAccess ? media.nowPlaying() : null;
+  const last = useMediaStore.getState();
+  const same =
+    songAccess === last.songAccess &&
+    track?.title === last.track?.title &&
+    track?.artist === last.track?.artist &&
+    track?.art === last.track?.art;
+  if (same) return;
+  useMediaStore.setState({ songAccess, track });
+}
+
+export function openSongAccessSettings() {
+  mediaModule()?.openSongAccessSettings?.();
+}
+
+/**
+ * The phone's media volume. `change` moves it by about one press of the phone's
+ * own volume keys. Expo Go has no module, so there the slider only moves.
+ */
+export function useMediaVolume() {
+  const read = () => mediaModule()?.volume?.() ?? null;
+  const [volume, setVolume] = useState<Volume>(() => read() ?? { level: 8, max: 15 });
+
+  // The phone's volume keys and headset change it too.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const next = read();
+      if (next) setVolume((old) => (old.level === next.level && old.max === next.max ? old : next));
+    }, 500);
+    return () => clearInterval(timer);
+  }, []);
+
+  const apply = (level: number, max: number) => {
+    const target = Math.min(max, Math.max(0, Math.round(level)));
+    setVolume({ level: mediaModule()?.setVolume?.(target) ?? target, max });
+  };
+
+  return {
+    fraction: volume.max > 0 ? volume.level / volume.max : 0,
+    setFraction: (fraction: number) => apply(fraction * volume.max, volume.max),
+    change: (direction: 1 | -1) => {
+      const now = read() ?? volume;
+      apply(now.level + direction * Math.max(1, Math.round(now.max / 15)), now.max);
+    },
+  };
+}
+
+/** Makes the card match what the phone is really doing. */
 export function syncPlaying() {
   const media = mediaModule();
+  if (media) syncTrack(media);
   if (!media || starting || Date.now() < settlingUntil) return;
   const playing = media.isPlaying();
   if (playing) pausedByUs = false;

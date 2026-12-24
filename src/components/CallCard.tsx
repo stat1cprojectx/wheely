@@ -32,7 +32,7 @@ function useCallButtonFocus(): FocusApi {
 function Avatar({ name, number }: { name: string; number: string }) {
   const { colors } = useTheme();
   const photo = useCallerPhoto(number);
-  const size = 112;
+  const size = 168;
   const initials = name
     .split(/\s+/)
     .slice(0, 2)
@@ -56,7 +56,7 @@ function Avatar({ name, number }: { name: string; number: string }) {
       {photo ? (
         <Image source={{ uri: photo }} style={{ width: size, height: size }} />
       ) : (
-        <Text style={[type.headlineMd, { color: colors.onPrimaryContainer }]}>{initials}</Text>
+        <Text style={[type.displayLgMobile, { color: colors.onPrimaryContainer }]}>{initials}</Text>
       )}
     </View>
   );

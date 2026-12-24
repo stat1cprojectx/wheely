@@ -1,6 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import type { FocusApi } from '../input/useFocusScope';
 import { useMediaStore } from '../services/media';
 import { useAppStore } from '../store/appStore';
@@ -16,80 +16,98 @@ type Props = {
   onNext?: () => void;
 };
 
-function Artwork({ size = 56, iconSize = 28 }: { size?: number; iconSize?: number }) {
-  const { colors } = useTheme();
-  return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size > 80 ? radius.lg : radius.md,
-        backgroundColor: colors.primaryContainer,
-        borderWidth: 1,
-        borderColor: colors.outlineVariant,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <MaterialIcons name="graphic-eq" size={iconSize} color={colors.onPrimaryContainer} />
-    </View>
-  );
-}
+/** How strongly the cover's tint lies over the cover. */
+const TINT_OPACITY = 0.62;
 
 export function MediaCard({ focus, variant = 'card', playing, onTogglePlay, onPrevious, onNext }: Props) {
   const { colors } = useTheme();
   const started = useAppStore((s) => s.mediaStarted);
   // Takes the title's place while a music app is being started, or if it fails.
   const status = useMediaStore((s) => s.status);
-  const [rowHeight, setRowHeight] = useState(136);
-  const artSize = Math.min(136, Math.max(48, Math.floor(rowHeight)));
-  const sideControlSize = Math.min(56, artSize);
-  const playControlSize = Math.min(64, artSize);
+  const track = useMediaStore((s) => s.track);
+  const songAccess = useMediaStore((s) => s.songAccess);
+  // A cover that fails to load is left out.
+  const [failedArt, setFailedArt] = useState('');
+  const art = track?.art && track.art !== failedArt ? track.art : null;
+  const tint = track?.tint || '#1C2430';
+
+  const title = status ?? track?.title ?? 'Music';
+  const artist = status
+    ? ''
+    : songAccess === false
+      ? 'Song names: turn on in Settings'
+      : (track?.artist ?? '');
+
+  // Over a cover everything is light on dark, whatever the theme.
+  const titleColor = art ? '#FFFFFF' : colors.onSurface;
+  const artistColor = art ? '#E2E8F0' : colors.onSurfaceVariant;
+  const playFill = art ? '#F8FAFC' : colors.primary;
+  const playIcon = art ? tint : colors.onPrimary;
+  const skipFill = art ? tint : colors.surfaceContainerHigh;
+  const skipIcon = art ? '#FFFFFF' : colors.onSurface;
 
   const control = (
-    id: string,
-    label: string,
-    icon: keyof typeof MaterialIcons.glyphMap,
-    size: number,
+    id: 'prev' | 'play' | 'next',
+    size: ViewStyle,
     iconSize: number,
-    backgroundColor: string,
-    foregroundColor: string,
-    onPress?: () => void,
-    width?: number,
-  ) => (
-    <Focusable
-      id={id}
-      focus={focus}
-      onPress={onPress}
-      accessibilityLabel={label}
-      radius={radius.lg}
-      style={{
-        flex: width ? undefined : 1,
-        width,
-        height: size,
-        minWidth: 0,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor,
-        borderColor: colors.outlineVariant,
-      }}
-    >
-      <MaterialIcons name={icon} size={iconSize} color={foregroundColor} />
-    </Focusable>
-  );
+  ) => {
+    const play = id === 'play';
+    return (
+      <Focusable
+        id={id}
+        focus={focus}
+        onPress={play ? onTogglePlay : id === 'prev' ? onPrevious : onNext}
+        accessibilityLabel={play ? (playing ? 'Pause' : 'Play') : id === 'prev' ? 'Previous track' : 'Next track'}
+        radius={radius.lg}
+        style={{
+          ...size,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: play ? playFill : skipFill,
+          borderColor: art ? 'transparent' : colors.outlineVariant,
+        }}
+      >
+        <MaterialIcons
+          name={play ? (playing ? 'pause' : 'play-arrow') : id === 'prev' ? 'skip-previous' : 'skip-next'}
+          size={iconSize}
+          color={play ? playIcon : skipIcon}
+        />
+      </Focusable>
+    );
+  };
 
-  // Map screens: one card height everywhere, or a single button until music has started.
-  if (variant === 'card' && !started) {
+  // The cover fills the section, cropped to its shape, under its own tint.
+  const background = (corner: number) =>
+    art && (
+      <View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, { borderRadius: corner - 1, overflow: 'hidden', backgroundColor: tint }]}
+      >
+        <Image
+          source={{ uri: art }}
+          resizeMode="cover"
+          onError={() => setFailedArt(art)}
+          accessibilityIgnoresInvertColors
+          style={{ width: '100%', height: '100%' }}
+        />
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: tint, opacity: TINT_OPACITY }]} />
+      </View>
+    );
+
+  // Until music has started there is just one button: a slim one on map screens,
+  // filling the music section on the main menu.
+  if (!started) {
+    const full = variant === 'full';
     return (
       <Focusable
         id="play"
         focus={focus}
         onPress={onTogglePlay}
         accessibilityLabel="Play songs"
-        radius={radius.lg}
+        radius={full ? radius.xl : radius.lg}
         style={{
-          height: controlHeight,
-          flexDirection: 'row',
+          ...(full ? { flex: 1, alignSelf: 'stretch' } : { height: controlHeight }),
+          flexDirection: full ? 'column' : 'row',
           alignItems: 'center',
           justifyContent: 'center',
           gap: spacing.sm,
@@ -97,76 +115,65 @@ export function MediaCard({ focus, variant = 'card', playing, onTogglePlay, onPr
           borderColor: colors.primary,
         }}
       >
-        <MaterialIcons name="play-arrow" size={24} color={colors.onPrimary} />
-        <Text style={[type.titleMd, { color: colors.onPrimary }]} numberOfLines={1}>{status ?? 'PLAY SONGS'}</Text>
+        <MaterialIcons name="play-arrow" size={full ? 56 : 24} color={colors.onPrimary} />
+        <Text style={[full ? type.headlineLg : type.titleMd, { color: colors.onPrimary }]} numberOfLines={1}>
+          {status ?? 'PLAY SONGS'}
+        </Text>
       </Focusable>
     );
   }
 
+  const frame = {
+    borderRadius: radius.xl,
+    backgroundColor: colors.surfaceContainer,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+  };
+
+  // Map screens: one card height everywhere, shared with the call card.
   if (variant === 'card') {
+    const size = { flex: 1, height: 48 };
     return (
-      <View
-        style={{
-          height: mediaCardHeight,
-          justifyContent: 'center',
-          borderRadius: radius.xl,
-          backgroundColor: colors.surfaceContainer,
-          borderWidth: 1,
-          borderColor: colors.outlineVariant,
-          paddingHorizontal: spacing.md,
-        }}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[type.titleMd, { color: colors.onSurface }]} numberOfLines={2}>{status ?? 'Music'}</Text>
-          </View>
-          {control('prev', 'Previous track', 'skip-previous', 48, 24, colors.surfaceContainerHigh, colors.onSurface, onPrevious, 48)}
-          {control('play', playing ? 'Pause' : 'Play', playing ? 'pause' : 'play-arrow', 60, 32, colors.primary, colors.onPrimary, onTogglePlay, 60)}
-          {control('next', 'Next track', 'skip-next', 48, 24, colors.surfaceContainerHigh, colors.onSurface, onNext, 48)}
+      <View style={[frame, { height: mediaCardHeight, justifyContent: 'center', gap: 6, paddingHorizontal: spacing.md }]}>
+        {background(radius.xl)}
+        <View>
+          <Text maxFontSizeMultiplier={1} style={[type.titleMd, { color: titleColor }]} numberOfLines={1}>{title}</Text>
+          {!!artist && (
+            <Text maxFontSizeMultiplier={1} style={[type.bodyMd, { color: artistColor }]} numberOfLines={1}>{artist}</Text>
+          )}
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+          {control('prev', size, 28)}
+          {control('play', { ...size, flex: 1.3 }, 32)}
+          {control('next', size, 28)}
         </View>
       </View>
     );
   }
 
-  // Landing variant: spans the bottom two of six stacked rows — artwork and
-  // transport controls on top, track details below a divider. Measure the row
-  // so artwork/controls never exceed the section on shorter screens.
+  // Main menu: the song at the top left, over the cover, and previous, play and
+  // next stacked down the right half. A long title wraps to three lines and then
+  // ends in "…"; the artist follows straight after it.
+  const stacked = { flex: 1, maxHeight: 128, minHeight: 56 };
   return (
     <View
-      style={{
-        flex: 2,
-        minHeight: 120,
-        borderRadius: radius.xl,
-        backgroundColor: colors.surfaceContainer,
-        borderWidth: 1,
-        borderColor: colors.outlineVariant,
-        padding: spacing.sm,
-        flexDirection: 'column',
-        justifyContent: 'space-between',
-        gap: spacing.sm,
-      }}
+      style={[frame, { flex: 1, minHeight: 216, flexDirection: 'row', padding: spacing.md, gap: spacing.md }]}
     >
-      <View
-        onLayout={(event) => setRowHeight(event.nativeEvent.layout.height)}
-        style={{ flex: 1, minHeight: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}
-      >
-        <Artwork size={artSize} iconSize={Math.round(artSize * 0.38)} />
-        <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-          {control('prev', 'Previous track', 'skip-previous', sideControlSize, Math.round(sideControlSize * 0.5), colors.surfaceContainerHigh, colors.onSurface, onPrevious)}
-          {control('play', playing ? 'Pause' : 'Play', playing ? 'pause' : 'play-arrow', playControlSize, Math.round(playControlSize * 0.56), colors.primary, colors.onPrimary, onTogglePlay)}
-          {control('next', 'Next track', 'skip-next', sideControlSize, Math.round(sideControlSize * 0.5), colors.surfaceContainerHigh, colors.onSurface, onNext)}
-        </View>
+      {background(radius.xl)}
+      <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
+        <Text maxFontSizeMultiplier={1.2} style={[type.displayLgMobile, { color: titleColor }]} numberOfLines={3}>
+          {title}
+        </Text>
+        {!!artist && (
+          <Text maxFontSizeMultiplier={1.2} style={[type.headlineMd, { color: artistColor }]} numberOfLines={2}>
+            {artist}
+          </Text>
+        )}
       </View>
-
-      <View
-        style={{
-          borderTopWidth: 1,
-          borderTopColor: colors.outlineVariant,
-          paddingTop: spacing.sm,
-          paddingHorizontal: spacing.xs,
-        }}
-      >
-        <Text style={[type.headlineMd, { color: colors.onSurface }]} numberOfLines={1}>{status ?? 'Music'}</Text>
+      <View style={{ width: '52%', justifyContent: 'center', gap: spacing.md }}>
+        {control('prev', stacked, 56)}
+        {control('play', stacked, 64)}
+        {control('next', stacked, 56)}
       </View>
     </View>
   );

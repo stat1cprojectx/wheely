@@ -1,102 +1,121 @@
 # AGENTS.md
 
-Short handoff for Wheely.
+Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, music) driven by the bike's Up / Down / Enter / Back buttons and by touch.
 
 ## Efficiency Rules
 - Keep final summaries to 3–5 concise bullet points (files changed, what to run, status).
 - Do not run full native builds (`expo run:android`) or full bundle exports (`expo export`) unless I explicitly ask. Use `npm run typecheck` to verify changes.
 - Only read files you actually need to edit; don't scan unrelated directories.
+- Use subagents when they save context (broad searches, independent jobs), not for small focused fixes.
 - Do not commit unless I ask.
 - Ask me followup questions if something requires clarity
 
-## Tech stack & build setup
-- Expo SDK 58.1.4, React Native 0.88.2, React 19.3.0, Expo Router, TypeScript.
-- Zustand + AsyncStorage for state/saved places; `react-native-maps` with Google (what the rider tests, whenever the key is set), `@maplibre/maplibre-react-native` (keyless dev build), `react-native-svg`, `@expo/vector-icons`, Google fonts.
-- Dev environment: GitHub Codespace. The rider's phone runs the latest EAS `preview` build (the `development` build + `npx expo start --dev-client --tunnel` is for live fixes; each replaces the other); Expo Go (`npm run go:tunnel`, after `npx expo login --no-browser`) still works for UI but cannot read the bike buttons. `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set in the Codespace environment; the key needs Routes API, Places API (New) and Maps SDK for Android.
-- Design tokens: `design/DESIGN.md` (dark/light palettes, 4/8/12/16/24px spacing, Lexend / Atkinson Hyperlegible / Geist Mono, unified-curve radii).
-- Commands: `npm start` / `npm run go`; `npm run typecheck`; `npx eas-cli build -p android --profile development|preview` for native builds (ask first); `npx expo export --platform android`.
-- Input: `expo-key-event` → `src/input/keyMap.ts` → `src/input/ControllerProvider.tsx`; focus scopes via `src/input/useFocusScope.ts`; on-screen test pad for Expo Go.
-- Bike buttons (Honda H'ness, `HONDA BTU`, custom BLE GATT, not a keyboard): local `modules/wheely-bike-buttons` (Kotlin, EAS builds only) subscribes to characteristic `6C060578-D1D9-460A-B86F-EB97F01B2227` in service `8536E103-6771-4D4B-9702-287CB5E1340F` and writes nothing else; `src/input/BikeBridge.tsx` + `bikeButtons.ts` map Up `01`, Down `02`, Right `04`=Enter, Left `03`=Back. Rider-confirmed with nRF Connect: Down hold `07` mute, Left hold `08` menu, Right hold `0A` bike mode (buttons stop reaching the phone), Left hold there `09` back; no value on Up hold.
-  - The bike forgets the button setup at ignition-off. RoadSync must run once after ignition-on (then force-stop or uninstall it, or it narrates every press); values keep arriving without it until ignition-off.
-  - Stage 2 (not started): Wheely does the pairing and button registration itself. Protocol reference (PCX, unverified on H'ness): github.com/gdorgian/ScooterLink `docs/PROTOCOL.md`. Never write to the DFU or screen/colour commands.
-- START from a chosen (non-current) origin only previews it: pressing START fetches a route from the live location and rides that (stays on the preview with an error on failure).
-- Native key bridge pauses while `textEditing` is true so controller keys do not steal focus/keys from `TextInput`.
-- Expo Go must not import `expo-key-event`; native map module is loaded only when needed. Plain `expo start` opens a dev-client URL that Expo Go cannot use.
-
-## Current map/routing stack
-- Keyless dev-build surface `src/components/MapLibreMap.tsx`: MapLibre Native + OpenFreeMap vector styles (`dark` / `positron`), no Google/CARTO; config plugin is in `app.json`.
-- Expo Go fallback `src/components/RealMap.tsx`: `react-native-maps` 1.29.11, `mapType="none"` + `UrlTile` OSM raster via `tile.openstreetmap.de` (keyless, light-only; avoids `tile.openstreetmap.org` app blocking).
-- Google surface via `src/components/MapSurface.tsx` / `GoogleMapView.tsx` whenever `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set, **including in Expo Go** (this is what the rider tests); without a key: MapLibre (dev build) or `RealMap` (Expo Go). It keeps Google's default look; `customMapStyle` is only used to hide road names (legacy JSON: an unknown `featureType` such as `building` rejects the whole style).
-- Route width follows the map's real zoom (`routeWidthForZoom` in `camera.ts`: 4 dp at zoom 13, 9 at 17, 12 at 17.5, 18 at 18, 22 at 19.5) with a dark `routeBorder` (2 dp a side when thin, else 3). While riding, road names show inside the line at zoom >= `ROAD_NAME_MIN_ZOOM` (18) and are hidden below it.
-- Expo Go detection: only `isExpoGo()` in `src/config/runtime.ts` (Expo's `isRunningInExpoGo`).
-- Search: Google Places (New) first when `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set (50-call session cap, query cache, 600 ms debounce, 3-char minimum, 8 s timeout, abort, 402/403/429 circuit breaker), Nominatim fallback via `src/services/routing.ts` (`limit=8`, descriptive User-Agent, location bias). Google keyed mode also adds an in-search voice row (`dest-voice`, below the input) via `expo-speech-recognition` + `src/services/voiceSearch.ts`: Android `SpeechRecognizer` (`en-IN`, partial live-typing, `VOICE_SEARCH_HANDS_FREE`, transient exclusive audio focus), local `modules/wheely-bluetooth-mic` forces Bluetooth SCO for headsets/intercoms with phone-mic fallback, and Expo Go shows a "requires a dev build" notice. On final transcript, focus returns to `dest-voice` (Enter re-speaks), Down cycles predicted results, Enter picks one → preview with START soft-selected/default focused (one more Enter starts). Routing: `fetchRoute(origin, destination, signal)` tries the Google **Routes API** when keyed (`TWO_WHEELER`, `TRAFFIC_AWARE`, alternatives, `HIGH_QUALITY` polyline, `en-IN`; 150-call session cap, 2 min cache, 8 s timeout, abort, 402/403/429 circuit breaker), otherwise OSRM `alternatives=true` (car, OpenStreetMap geometry). The legacy Directions API is not enabled on this key; don't reintroduce it. `routeNotice()` supplies the Google-required two-wheeler beta warning, or a "Backup car route" label for OSRM fallback; keep it wherever a route is shown. Free-form pins snap via Google Roads `snapToRoads` (10-call cap, OSRM `/nearest` fallback), `projectRoute` is heading/continuity-aware to disambiguate stacked flyovers, and `activeStepIndex` follows cumulative `stepDistances`. A Google timeout falls back to OSRM; only the caller's own abort stops. Off-route requests are spaced 8 s / 16 s / 30 s and pause during the IGNORE snooze (auto reroute off). The `/navigation` route fetch aborts only when the trip changes (no effect cleanup, so a late pin name can't strand loading). `chooseBestRide` picks the smoothest open-road route within ~60 s / 5% ETA of the fastest (intersection/step density + local/gully road penalty). In-flight route requests are aborted when `/navigation` launch params change and `loading` is always cleared on success.
-- Position/course: `src/services/location.ts` (`Accuracy.Highest`, `timeInterval: 1000`, `distanceInterval: 0` (standstill must still report), `watchHeading` compass fallback), passes `coords.accuracy` through `LatLng`.
-- Active camera: MapLibre `easeTo` / `fitBounds` (OpenFreeMap) and `animateCamera` (Expo Go fallback) drive the same follow/tilt/look-ahead behavior. Speed-adaptive zoom via `src/services/camera.ts` (20 to 15.5, closest at low speed and zooming out past 50 km/h, interpolated by speed in quarter steps, EMA-smoothed, frozen when panning); look-ahead is about 100 dp on screen (20–160 m). `useSmoothRider` moves the live arrow, camera and grey/blue cut every 120 ms between 1 Hz fixes (dead reckoning along the route). Live navigation draws a flat native bitmap marker rotated by geographic bearing (`riderPuckImage.ts`, `assets/rider-puck-*.png`; MapLibre uses `RiderPuck.tsx` with camera bearing subtracted) with a meter-based `accuracyHaloRadius` circle (8–50 m, faded when snapped), snapping to the heading-aware route projection on-route and using raw GPS course off-route; covered route is muted while only the untraveled route stays blue. `/` has no map; the `/navigation` pick-mode/idle map zooms to ~18 with a blue GPS circle and no green start pin; the destination is always a red pin (larger circle on arrival).
-- "Select destination on map" (search and preview; tap/pin handling and controls are shared in `src/components/mapPick.tsx`): short tap on an identified place (Google `onPoiClick` / MapLibre vector POI feature / throttled Nominatim `/reverse` via `identifyMapPlace` on Expo Go raster) or long-press pin confirmation commits the preview immediately (no blocking `/nearest` or `/reverse`); OSRM snaps the endpoint to the nearest road, name enrichment happens in the background, and the last-mile gap to the exact pin stays visible. Pick-mode map allows free pan/rotation; bottom-right blue dot recenters + auto-rotates to heading, compass above it locks north-up while following; manual gestures stop auto-follow and manual rotation unlocks north.
-- Public Nominatim/OSRM endpoints are rate-limited; internet is required for search/routing.
-
-## What is built and working
-- Button highlight is a yellow ring with a dark edge (`Focusable`). Ride screen Down order follows the screen top to bottom: (Follow, Ignore), speaker, simulate, (recenter), exit, media, More.
-- Screens: `/`, `/navigation`, `/more`, `/contacts`, `/settings`, `/controller`; all controllable with Up / Down / Enter / Back and touch.
-- Landing (`/`): map-free 6-row vertical stack matching `design/new main screen code*.html` — four full-width stacked `QuickActions` cards (Where to?, Home, Work, Call someone?; square icon tile + headline/subtitle), then `MediaCard variant="full"` spanning two rows (artwork capped at 136 px and to the measured top-row height + prev/play/next controls above a divider with track title/artist and Spotify label) with 3 local demo tracks, then `Dock`, a single full-width More button. D-pad focus order is linear top-to-bottom (`where-to`, `home`, `work`, `call`, `prev`, `play`, `next`, `more`); Enter activates the focused item and Back closes overlays or pops `/navigation` preview back to `/` in one press. Home/Work show real saved place subtitles or "Set Home"/"Set Work", and open `/navigation` on the saved destination (`destination`/`destinationSubtitle`/`lat`/`lon`) or search with `saveAs=home|work` when unset; Where to? pushes `/navigation` with `openSearch=destination`. No map, GPS/compass watchers, inline preview, mock status strip, or old handoff route params remain on `/`.
-- Destination search, map pick, and route preview all live on `/navigation`: launch params are `destination`, `destinationSubtitle`, `lat`, `lon`, `openSearch`, `saveAs`, `initialQuery`; a param-key effect resets state (clearing route store, off-route state, and aborting in-flight requests) only when incoming params actually change, so a reused `/navigation` route does not show stale state. Full-screen search (search field, Home/Work, results only) has immediate keyboard focus and an automatic blur/refocus cycle around Expo Go Android initial-focus keystroke loss; `DestinationOverlay` uses a direct `TextInput`. Shared `src/components/RoutePreview.tsx` From/To card (start is "Current location" unless changed), full route polyline, ETA/distance, START/RESUME; START begins riding on the first tap, and Back/EXIT from active or arrived lands on the preview, then Back exits to `/` in exactly two presses (shared `handleBack` wired through D-pad Back, `beforeRemove`, and `BackHandler`). Origin search can pick Home/Work or a searched place; "Use current location" restores the device start. Changing the end mid-ride reroutes from the current road position.
-- Active nav: follow, rotate/tilt camera, flat rider arrow, turn banner, distance-to-turn, compact bottom HUD with ETA/duration/covered/remaining/speed beside an icon-only red EXIT, pan/pinch pause + RECENTER. Ride progress comes from `createRouteTracker` (`src/services/progress.ts`): matched near the last position (out-and-back legs), jumping only after 3 agreeing moving fixes; a preview shows covered distance only for a paused ride. Off-route (>35 m, up to 60 with poor accuracy, or riding the wrong way, for 2 s) recalculates with the rider's heading (after 30 m of movement, spaced 8 s, 16 s, then 30 s). Settings → Auto reroute (on by default) takes the new route at once; off shows the OFF ROUTE card with FOLLOW / IGNORE (45 s snooze that also pauses route requests; off-route tracking continues and direct-distance arrival still opens the normal arrived screen). Back/EXIT pauses on the preview with traveled gray / remaining blue; START resumes from that progress.
-- Turn banner: `src/services/turnIcon.ts` picks the icon from the Google/OSRM maneuver; distance is measured along the route; past the last Google turn it shows a flag. `buildStepDistances` uses step lengths to tell apart legs sharing a road.
-- Versions: `version` in `app.json` / `package.json` (0.x while testing; 0.4.0 was "Preview 4"; 0.5.0 was the calls work, "Preview 5"; 0.6.0 was "Preview 6"; 0.7.0 is "Preview 7" (music and sounds)), Android build number auto-incremented by EAS (`autoIncrement`), label each build `--message "Preview N"`. Bump the version for each new preview. Settings shows `src/config/buildInfo.ts`'s "0.4.0 (n) preview".
-- Arrival stays on screen: big red destination pin plus the rider marker on the road (last-mile gap shown in meters), full route muted, and two actions — "I'VE ARRIVED" exits to landing, "SEARCH AGAIN" opens destination search. Back/EXIT from arrived goes to the completed preview (gray route, SEARCH AGAIN); Back from that preview exits. Back from search returns to whichever screen opened it, except cancelling a search/map pick launched with no destination chosen exits straight to `/` with no empty From/To preview.
-- Simulate Ride advances the flat arrow along the route geometry at 12 m/s; reaching the destination switches to the arrived screen without auto-exiting.
-- No mock Android status strip; Android supplies battery/network/time.
-- Design references for the landing are in `design/new main screen*.png` and `design/new main screen code*.html` (dark + light).
-- `npm run typecheck` passes. `npx expo export --platform android` has not been re-run since the MapLibre integration.
-- Rider-confirmed in Expo Go on Android: landing, search, Home/Work, cancel search, map pick, simulated ride, rider arrow, road names inside the route, and More.
-
-- More (`/more`): the dock More button opens this full screen (design/more_menu) from landing and navigation; a ride keeps running underneath (navigation's hardware Back is ignored while unfocused). Rows: Phone, Update Home, Update Work, Settings (no Ask AI or Donate). The Update rows only change the saved location (search, or `SavedPlaceMapPicker` for the map); trips start from landing. Saving goes through `src/services/savedPlaces.ts`, which replaces "Selected on map" with the looked-up name.
-
-- Media (real controls in dev/preview builds, basics rider-confirmed on Preview 7; other scenarios being tested): `modules/wheely-media` + `src/services/media.ts` send play/pause/next/previous to the phone's music, no permissions, no song title (rider's choice; card says "Music"). Play resumes what was paused from Wheely; otherwise it starts the preferred app (`appStore.musicApp`, asked on first Play by `MusicAppPicker`, changed in Settings → Music app). Next/previous do nothing in silence. Starting an app: media-button broadcast to it, then open it and retry, then `MEDIA_PLAY_FROM_SEARCH`, then return to Wheely (needs "Display over other apps"). `MediaBridge` checks every second whether music is playing (any video counts). The phone pauses/resumes music for calls. On map screens PLAY SONGS stays until something plays; then one card of fixed height (`mediaCardHeight`, 112 dp, shared with the call card). Expo Go only flips the icon.
-- Button sounds: `assets/sounds/{move,select,back}.ogg` (rider's files, packed by the module's `build.gradle`), bike buttons only (also the test pad), navigation-usage so they follow media volume without pausing music; silent during calls and voice listening; Settings → Button sounds.
-- Ride info bar: one line, minutes left • distance left • speed. The route notice is a small right-aligned caption above it (Google requires it; keep it clear of the logo).
-
-- Call someone? (`/contacts`, from the landing tile and More's row; rider-confirmed working): last contacted (calls started from Wheely only), up to 5 favourites A–Z (`appStore.favourites`), Add, Find a contact (`ContactPicker`, `expo-contacts`, in Expo Go), Edit favourites (Change / Remove / Cancel). Calls open the phone app via `tel:` (`src/services/calls.ts`); dev and preview builds call directly once set up (see Phone calls).
-- Calls and music: `mediaPlaying` is shared; `src/store/callStore.ts` pauses it for a call and resumes only if it was playing (dialer: on return to the app). The test pad simulates calls ("TEST INCOMING CALL", uses the first favourite).
-- Call UI on every screen: landing = large card (photo/initials) covering the Call someone? tile + media; `/navigation` (preview, ride, arrived) = `CallCard` in place of the media card (never also the `AppShell` one); elsewhere `AppShell` shows the small card (screens with their own pass `hostsCall`). `CallSection` washes it green ("Call accepted") or red ("Call ended") for about 1.3 s. `CallHost` speaks "Call from <name>" (`expo-speech`).
-- Call buttons (rider's rules; handled centrally in `ControllerProvider`): Back never answers, declines or ends a call, it only changes screen. A ringing call highlights Answer once; Up/Down reaches Decline and every screen button; after any screen change the screen's own button is highlighted, not Answer (`releaseRinging()`, called by every Android `BackHandler` and on route change). Answered and outgoing calls highlight Hang up; the rider can move away and back, and it stays highlighted across Back. Hang up takes the media card's place in the Up/Down order (elsewhere, just above Go Back / More). "Decline" only before answering. Calling a contact during a call shows "Already on a call". Presses are ignored for 1 s after the card changes. A second incoming call is ignored (phone beeps only; rider told, not asked for).
-- Hang up is large for touch: media-slot height x 140 wide (preview/ride), 112 high on landing, 68 x 140 on other screens; Answer/Decline 96 wide.
-
-- Transitions: routes use `expo-router/js-stack` with `src/navigation/transitions.ts`: opening slides the old screen off to the left and reveals the new one (dim to normal), Back reverses it; More slides up from / down to the bottom (the screen under it stays put). In-screen views (search, map pick, contact picker, Home/Work editing) use `src/components/SlideSwap.tsx`; over the live map an edge wipe stands in where there is no view to slide. Buttons are ignored mid-slide (calls excepted). `AppShell` uses safe-area insets, not `SafeAreaView`. The stack animates the covered screen with the *new* screen's interpolator, so `moreFromBottom` must never use `next`. For smoothness (350 ms, ease in-out): dim with a black layer (`AppShell`, `useCardAnimation`), never opacity on a whole screen; `MapSurface` creates the map only after the slide (maps that need framing use `onMapReady`); search focuses its input after the slide; screens with maps pass `hasMap` (no hardware texture). Judge smoothness with `npm run go:tunnel -- --no-dev --minify`.
-- Map screens (preview, ride, arrived, map picks): the map is edge to edge behind the tiles with only a top border (`MapBackdrop`: fade from the top of the bottom buttons to 95% at the screen edge, black in dark / background colour in light; the SVG is keyed by height so it resizes). Bottom buttons are all `controlHeight` (56 dp), full content width; `logoLift` keeps the Google logo above them (equal top/bottom map padding, so the centre does not move); `AppShell backdrop` on `/navigation`. Every map takes `coveredBottom` (map padding) so the rider, zoom and route framing stay where they were; wrappers above the map need `pointerEvents="box-none"` or gestures stop working.
-
-## Phone calls: phase 2 (done; rider road-tested on Preview 6)
-- Rider's decision: call, answer and hang up with bike buttons only; extra permissions are fine; not the default phone app. One SIM with a default set; with no default, Android's chooser needs a touch and that is accepted.
-- Must work on Android 14+ (rider: Nothing Phone 2, Android 16) and stay usable on other phones such as a OnePlus 7T (don't raise `minSdk`; hang up needs Android 9+).
-- `modules/wheely-phone-calls` (state via the `PHONE_STATE` broadcast, `ACTION_CALL`, `acceptRingingCall`, deprecated `endCall`, call log, contact name, returns to front with "Display over other apps") → `src/components/PhoneBridge.tsx` → `callStore` (`real` calls change only when the phone reports it; the test pad still simulates). `src/services/phone.ts` holds permissions and setup state.
-- Setup is the "Set up bike calls" row on `/contacts` (no startup prompts). Without it, or in Expo Go, calls open the phone app via `tel:`.
-- Outgoing calls can't tell when the other side answers: the card says "Outgoing call" with a timer from dialling.
-- Rider-confirmed on the 0.5.0 `development` build (Nothing Phone 2, Android 16): outgoing call, incoming answer and decline, hang up, return to Wheely over the phone app, music resumes after the call.
-- The spoken caller name was not heard (maybe covered by the ringtone; not confirmed). Rider says it is not important; don't chase it.
-- APK installs needed App info → ⋮ → "Allow restricted settings" before "Display over other apps" could be turned on. `/contacts` shows an "Option greyed out?" row (opens app info) until setup is done.
-
-## Before any public release (Play Store)
-- Restricted settings: our code can't disable this for APK installs. Play installs should not be blocked (not verified; check with an internal testing release).
-- `READ_CALL_LOG` is restricted by Play. Apply with the Permissions Declaration Form under the "In-vehicle hands-free use and projected display" exception (core function navigation/driving); it is reviewed and described as temporary. Policy: support.google.com/googleplay/android-developer/answer/10208820 (update effective 2027-01-27, answer/17225965, keeps that exception; re-check before applying).
-- If refused: remove `READ_CALL_LOG`. Incoming calls lose the number and name unless another source is found, and "last contacted" covers only calls made from Wheely.
-
-## Status (rider's latest report: Preview 7, 0.7.0, commit `1454026`)
-- Confirmed on Preview 7: click sounds are good; music controls work. Rider is going out to test all scenarios; no results yet.
-- Still to hear about: Play from silence with the music app closed (the riskiest part), pause/resume (also another app such as YouTube), next/previous, music after a call, click delay in the headset.
-- Confirmed earlier: calls (incl. during a ride) and headset audio (Preview 6); turn icons, screen stays on, low-speed zoom, stop tuning it (Preview 4); yellow highlight, smooth arrow, out-and-back route, auto reroute setting, two-wheeler routes (Preview 3); 2-press Back, Update Home/Work, map pick, light theme, screen transitions, map layout, ride bar, media and call cards.
-- Never confirmed on a device: START from a chosen origin, IGNORE while off-route, zoom-based route width/border, route notice, BLE HID keyboard remotes, Bluetooth mic routing.
+## Where things stand
+- Latest: **Preview 10** (0.10.0, Android build 10, EAS `e5cc7191-7088-457c-b08c-6feb7d663433`): wider music buttons and bigger song text on landing. Not yet reported on by the rider.
+- **Trip tests still open (remind the rider):**
+  1. A new trip right after exiting one starts where they are.
+  2. FOLLOW is highlighted as soon as the off-route card appears (Auto reroute off).
+  3. IGNORE ends the ride, and START routes from the current position.
+  4. START after leaving the shown route also gets a new route.
+- Passed on Preview 8/9: PLAY SONGS on landing; song, artist and cover on landing and map screens; volume slider and Back out of it; Call row in More only during a trip; Play with the music app closed (Spotify flashes up, then Wheely returns); pause/resume/next/previous; music after a call; no click delay; Preview 9 landing layout ("everything looks nice").
+- Passed earlier: calls (incl. during a ride) and headset audio (6); turn icons, screen stays on, low-speed zoom, stop tuning it (4); yellow highlight, smooth arrow, out-and-back route, auto reroute setting, two-wheeler routes (3); 2-press Back, Update Home/Work, map pick, light theme, transitions, map layout, ride bar, media and call cards.
+- Never confirmed on a device: START from a chosen origin, zoom-based route width/border, route notice, BLE HID keyboard remotes, Bluetooth mic routing.
+- `assets/logo/logo wheely 1.png` was added by the rider; not committed or wired up (no instruction yet).
 
 ## Next
-1. Fix whatever the rider's Preview 7 testing turns up.
-2. Later, when the rider asks: stage 2 bike button pairing (deferred), spoken turn directions.
+1. Trip tests above, plus whatever Preview 10 turns up.
+2. Later, when the rider asks: stage 2 bike button pairing, spoken turn directions.
+
+## Build and release
+- Expo SDK 58.1.4, React Native 0.88.2, React 19.3.0, Expo Router, TypeScript; Zustand + AsyncStorage; `react-native-maps` (Google), `@maplibre/maplibre-react-native` (keyless dev build), `react-native-svg`, `@expo/vector-icons`, Google fonts.
+- Dev environment: GitHub Codespace. The rider road-tests the standalone EAS `preview` build (JS bundled; every change needs a new build). `development` + `npx expo start --dev-client --tunnel` is for live fixes; each install replaces the other. Expo Go (`npm run go:tunnel`, after `npx expo login --no-browser`) works for UI only.
+- Build (ask first): bump `version` in `app.json`, `package.json` and `package-lock.json`, `npm run typecheck`, then `npx eas-cli build -p android --profile preview --message "Preview N" --non-interactive --no-wait`. Watch with `eas-cli build:view <id> --json` in a background shell; `build:cancel <id>` stops one. EAS uploads the working tree and auto-increments the Android build number. Builds have taken from a few minutes to over three hours.
+- No Android SDK or Kotlin compiler here: native changes first compile on EAS.
+- Versions: 0.x while testing; 0.4.0–0.10.0 are "Preview 4"–"Preview 10" (5 calls, 7 music and sounds, 8 trip fixes, 9 bigger landing media and Home/Work in search). Settings shows `buildLabel()` from `src/config/buildInfo.ts`.
+- Keep `enableMinifyInReleaseBuilds: false` (R8 crashed on launch, `WorkDatabase`). `expo-build-properties` in `app.json` also limits builds to `arm64-v8a`.
+- `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set in the Codespace and in the EAS `development` environment (used by both profiles); `app.config.js` puts it in the manifest. It needs Routes API, Places API (New) and Maps SDK for Android.
+- **Play Protect blocks the APK install** ("App blocked to protect your device") because the app declares notification access; the rider gets past it. Expect it on every build; don't uninstall to update (saved places would be lost).
+- APK installs also need App info → ⋮ → "Allow restricted settings" before "Display over other apps" or "Notification access" can be switched on.
+
+## Input
+- `expo-key-event` → `src/input/keyMap.ts` → `src/input/ControllerProvider.tsx`; screens declare button order with `src/input/useFocusScope.ts` (`onMove` can take over Up/Down, as the volume slider does); on-screen test pad for Expo Go.
+- Focus highlight is a yellow ring with a dark edge (`Focusable`). Down order follows the screen top to bottom.
+- The native key bridge pauses while `textEditing` is true so controller keys don't steal focus from `TextInput`.
+- Expo Go must not import `expo-key-event`; native modules are checked with `requireOptionalNativeModule` (`src/config/runtime.ts`), and only `isExpoGo()` there detects Expo Go. Plain `expo start` opens a dev-client URL that Expo Go cannot use.
+- Bike buttons (Honda H'ness, `HONDA BTU`, custom BLE GATT, not a keyboard): `modules/wheely-bike-buttons` (EAS builds only) subscribes to characteristic `6C060578-D1D9-460A-B86F-EB97F01B2227` in service `8536E103-6771-4D4B-9702-287CB5E1340F` and writes nothing else; `src/input/BikeBridge.tsx` + `bikeButtons.ts` map Up `01`, Down `02`, Right `04`=Enter, Left `03`=Back. Confirmed with nRF Connect: Down hold `07` mute, Left hold `08` menu, Right hold `0A` bike mode (buttons stop reaching the phone), Left hold there `09` back; no value on Up hold.
+  - The bike forgets the button setup at ignition-off. RoadSync must run once after ignition-on (then force-stop or uninstall it, or it narrates every press).
+  - Stage 2 (not started): Wheely does pairing and registration itself. Protocol reference (PCX, unverified on H'ness): github.com/gdorgian/ScooterLink `docs/PROTOCOL.md`. Never write to the DFU or screen/colour commands.
+
+## Screens
+Routes: `/`, `/navigation`, `/more`, `/contacts`, `/settings`, `/controller`.
+
+### Landing (`/`)
+- No map or GPS. Six equal rows: `ShortcutCard` Where to? (1), `ShortcutCard` Call someone? (1), `MediaCard variant="full"` (4), then `Dock` (More). Order: `where-to`, `call`, `prev`, `play`, `next`, `more`.
+- Home and Work are deliberately not here (rider's choice, to give music the room). `design/new main screen*` mockups predate this.
+
+### Search (`DestinationOverlay`, used by `/navigation` and More's Update rows)
+- Search field, voice row, then large cards (current location for origin, select on map, Home, Work), then results. The list scrolls with the highlight.
+- An unset Home/Work card switches that search to save it (`onSetSaved`); Back returns to the normal search.
+- Keyboard focus on open uses a blur/refocus cycle (Expo Go Android loses the first keystrokes otherwise); re-check its timing if initial typing regresses.
+- Voice (keyed mode): `expo-speech-recognition` + `src/services/voiceSearch.ts` (`en-IN`), `modules/wheely-bluetooth-mic` forces headset SCO with phone-mic fallback; dev/preview builds only. On the final transcript focus returns to `dest-voice` (Enter re-speaks), Down walks results, Enter picks → preview with START focused.
+
+### `/navigation`
+- Launch params: `destination`, `destinationSubtitle`, `lat`, `lon`, `openSearch`, `saveAs`, `initialQuery`. A param-key effect resets state and aborts requests only when they change.
+- Preview (`RoutePreview`): From/To, route, ETA, START/RESUME. Back/EXIT from active or arrived lands on the preview, then Back exits to `/` (shared `handleBack` for D-pad, `beforeRemove` and `BackHandler`). Cancelling a search or map pick with no destination chosen exits to `/`.
+- **START rides from where the rider is.** A trip's origin comes from a fresh fix (`getFreshLocation`: under 5 s old, up to 6 s for 30 m accuracy), never the remembered `current` (`navigationStore.clear()` drops it). START fetches a new route (`startFromHere`) for a chosen origin, an ignored route, a route still loading, or when off the shown route (that last case rides the shown route if the fetch fails).
+- Changing the end mid-ride routes from the current position.
+- Ride: follow camera with tilt, turn banner (`turnIcon.ts`; flag past the last Google turn; `buildStepDistances` separates legs sharing a road), one-line bar (time • distance • speed) beside a red EXIT, pan/pinch pauses follow + RECENTER, Simulate Ride (12 m/s).
+- Progress: `createRouteTracker` (`progress.ts`) matches near the last position (out-and-back legs) and jumps only after 3 agreeing moving fixes.
+- Off route: >35 m (up to 60 with poor accuracy) or wrong way for 2 s; reroutes with the rider's heading (after 30 m of movement, spaced 8 s, 16 s, then 30 s). Settings → Auto reroute (default on) takes the new route at once; off shows FOLLOW (highlighted when it appears) / IGNORE (ends the ride on the paused preview).
+- Arrival stays on screen (destination pin, last-mile gap) with I'VE ARRIVED / SEARCH AGAIN.
+
+### More (`/more`)
+- Opens over landing or a ride (the ride keeps running). Rows: Volume, Call someone? (only during a trip, `from=trip`), Update Home, Update Work, Settings.
+- Volume (`VolumeRow`, `useMediaVolume`, phone's media stream), highlighted first: Up/Down move as usual until Enter, then Up louder, Down quieter; Back or Enter leaves; touch drag works.
+- Update rows only change the saved place (search or `SavedPlaceMapPicker`); `savedPlaces.ts` replaces "Selected on map" with the looked-up name.
+
+### Settings
+- Theme, Units, Auto reroute, Music app, Song names (+ "Option greyed out?" until granted), Button sounds, Controller. Helmet Audio, Voice Wake Word and Visor Contrast were removed at the rider's request.
+
+## Music and sounds
+- `modules/wheely-media` + `src/services/media.ts`: play/pause/next/previous need no permission. Play resumes what Wheely paused; otherwise it starts the preferred app (asked on first Play by `MusicAppPicker`): media-button broadcast, then open it and retry, then `MEDIA_PLAY_FROM_SEARCH`, then return to Wheely (needs "Display over other apps"). Next/previous do nothing in silence. `MediaBridge` polls every second.
+- Song, artist and cover come from the media session and need "Notification access" (`NowPlayingService`, reads no notifications). Without it the card says "Music".
+- Card design (rider's): the cover fills the whole card, cropped, under a tint from its own colour, controls on top, like Android's media notification.
+  - Landing: song and artist top left (title 28 pt, up to 3 lines then "…", artist 20 pt straight after), previous/play/next stacked down the right 52%.
+  - Map screens (keep this layout): song and artist above three buttons, fixed `mediaCardHeight` (112 dp, shared with the call card).
+  - Until music starts there is only a PLAY SONGS button. Expo Go only flips the icon.
+- Button sounds: `assets/sounds/{move,select,back}.ogg` (rider's files, packed by the module's `build.gradle`), bike buttons and test pad only, navigation usage so music isn't paused; silent during calls and voice listening.
+
+## Calls
+- `/contacts` (from landing, or More during a trip): last contacted, up to 5 favourites A–Z, Add, Find a contact (`expo-contacts`), Edit favourites. "Set up bike calls" row asks for permissions (no startup prompts); without it, or in Expo Go, calls open the phone app via `tel:`.
+- `modules/wheely-phone-calls` (`PHONE_STATE`, `ACTION_CALL`, `acceptRingingCall`, deprecated `endCall`, call log, contact name, returns to front) → `PhoneBridge` → `callStore` (real calls change only when the phone reports it; the test pad simulates). Music pauses for a call and resumes only if it was playing.
+- Rider's rules: bike buttons only; not the default phone app; extra permissions are fine; one SIM with a default (otherwise Android's chooser needs a touch, accepted). Android 14+ (rider: Nothing Phone 2, Android 16), stay usable on e.g. OnePlus 7T (don't raise `minSdk`; hang up needs Android 9+).
+- UI: landing = large card covering Call someone? + music; `/navigation` = `CallCard` in the music slot; elsewhere `AppShell`'s small card (screens with their own pass `hostsCall`). Green "Call accepted" / red "Call ended" wash. `CallHost` speaks "Call from <name>" (not heard on the phone; rider says don't chase it).
+- Buttons (rider's rules, handled in `ControllerProvider`): Back never answers, declines or ends a call. Ringing highlights Answer once; after any screen change the screen's own button is highlighted (`releaseRinging()` in every `BackHandler`). Answered/outgoing calls highlight Hang up, which takes the music card's place in the order. Presses are ignored for 1 s after the card changes; a second incoming call is ignored. Outgoing calls can't tell when answered ("Outgoing call" + timer). Hang up is large for touch.
+
+## Maps, search and routing
+- Surfaces (`MapSurface`): Google (`GoogleMapView`) whenever the key is set, **including Expo Go** (what the rider tests); else MapLibre + OpenFreeMap (`MapLibreMap`, dev build) or `RealMap` (Expo Go, OSM raster via `tile.openstreetmap.de`; `tile.openstreetmap.org` blocks apps). Google keeps its default look; `customMapStyle` only hides road names (an unknown `featureType` rejects the whole style).
+- Route width follows real zoom (`routeWidthForZoom` in `camera.ts`) with a dark border; road names show inside the line from `ROAD_NAME_MIN_ZOOM` (18) while riding.
+- Camera: speed-adaptive zoom 20→15.5 (zooms out past 50 km/h, smoothed, frozen while panning), ~100 dp look-ahead. `useSmoothRider` moves arrow, camera and grey/blue cut every 120 ms between 1 Hz fixes. Arrow is a native bitmap (`riderPuckImage.ts`; MapLibre uses `RiderPuck.tsx`) with an accuracy halo, snapped to the heading-aware route projection.
+- Location (`location.ts`): highest accuracy, 1 s, `distanceInterval: 0` (standstill must still report).
+- Map pick (`mapPick.tsx`): tap a named place or long-press + confirm; preview commits immediately, naming happens in the background, the gap to the exact pin stays visible.
+- Search: Google Places (New) first (50-call session cap, cache, 600 ms debounce, 3 chars, 8 s timeout, abort, 402/403/429 circuit breaker), Nominatim fallback.
+- Routing (`routing.ts`): Google Routes API (`TWO_WHEELER`, `TRAFFIC_AWARE`, alternatives; 150-call cap, 2 min cache, 8 s timeout, circuit breaker), else OSRM car routes. Don't reintroduce the legacy Directions API (not enabled on the key). Keep `routeNotice()` wherever a route shows (two-wheeler beta warning or "Backup car route"). `chooseBestRide` prefers smoother roads within ~60 s / 5% of fastest. Pins snap via Roads `snapToRoads` (10-call cap, OSRM fallback). A Google timeout falls back to OSRM; only the caller's abort stops. The `/navigation` route fetch aborts only when the trip changes (no effect cleanup, so a late pin name can't strand loading).
+
+## Layout and transitions
+- `expo-router/js-stack` + `src/navigation/transitions.ts`: screens slide, More slides up/down; in-screen views use `SlideSwap`. Buttons are ignored mid-slide (calls excepted).
+- The stack animates the covered screen with the *new* screen's interpolator, so `moreFromBottom` must never use `next`. Dim with a black layer, never opacity on a whole screen; `MapSurface` creates the map after the slide; search focuses after the slide; map screens pass `hasMap`. Judge smoothness with `npm run go:tunnel -- --no-dev --minify`. `AppShell` uses safe-area insets, not `SafeAreaView`.
+- Map screens: edge-to-edge map behind the tiles (`MapBackdrop` fade), bottom buttons `controlHeight` (56 dp), `logoLift` keeps the Google logo visible, every map takes `coveredBottom` padding, wrappers above the map need `pointerEvents="box-none"`.
+- Screen stays on whenever Wheely is in front (`modules/wheely-screen-on`; `useKeepAwake` for Expo Go).
+- Design tokens: `design/DESIGN.md` and `src/theme/tokens.ts`.
+
+## Before any public release (Play Store)
+- Play installs should avoid the restricted-settings and Play Protect blocks (not verified; check with an internal testing release).
+- `READ_CALL_LOG` is restricted by Play. Apply with the Permissions Declaration Form under "In-vehicle hands-free use and projected display" (reviewed, described as temporary). Policy: support.google.com/googleplay/android-developer/answer/10208820 (update effective 2027-01-27, answer/17225965, keeps that exception; re-check before applying). If refused, remove it: incoming calls lose number and name, and "last contacted" covers only calls made from Wheely.
+- Notification access is a sensitive permission too; check Play's current rules before release.
+- Replace the public Nominatim/OSRM endpoints with a keyed or self-hosted provider.
 
 ## Working notes
-- Road tests use the standalone `preview` profile (JS bundled, no Codespace needed; JS changes need a new build). Builds have taken from a few minutes to over three hours.
-- Screen must stay on whenever Wheely is in front (rider's choice, a dashboard replacement): `modules/wheely-screen-on` sets the window flag natively; `useKeepAwake` stays for Expo Go. Rider will report if it recurs.
-- Release builds crashed on launch with R8 on (`WorkDatabase`). Keep `enableMinifyInReleaseBuilds: false` (`expo-build-properties` in `app.json`, which also limits builds to `arm64-v8a`).
-- `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set in the EAS `development` environment (used by both profiles); `app.config.js` puts it in the manifest.
-- Native modules are checked with `requireOptionalNativeModule` (`src/config/runtime.ts`), so Expo Go and older dev builds don't crash.
-- Road-test screenshots and recording: `example screenshots/` (gitignored, local to this Codespace).
-- Known, not fixed: route legs sharing the same stretch of road render as one line.
-- Production should replace the public Nominatim/OSRM endpoints with a keyed or self-hosted provider.
-- `/navigation` destination/origin search intentionally shows only search field, voice row, close, current location (origin), Home/Work and results. If initial typing regresses on Expo Go, re-check the blur/refocus timing in `DestinationOverlay.tsx`.
+- Road-test screenshots: `example screenshots/` (gitignored, this Codespace only). "The latest screenshot" means the newest file there.
+- Known, not fixed: route legs sharing the same road render as one line.
+- `npx expo export --platform android` has not been re-run since the MapLibre integration.

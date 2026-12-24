@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { BackHandler, View } from 'react-native';
 import { AppShell } from '../src/components/AppShell';
@@ -7,17 +7,24 @@ import { DestinationOverlay } from '../src/components/DestinationOverlay';
 import { MenuRow } from '../src/components/MenuRow';
 import { SavedPlaceMapPicker } from '../src/components/SavedPlaceMapPicker';
 import { SlideSwap } from '../src/components/SlideSwap';
+import { VolumeRow } from '../src/components/VolumeRow';
 import { useFocusScope } from '../src/input/useFocusScope';
+import { useMediaVolume } from '../src/services/media';
 import type { PlaceResult } from '../src/services/routing';
 import { storeSavedPlace, type SavedKind } from '../src/services/savedPlaces';
 import { useAppStore } from '../src/store/appStore';
 import { releaseRinging } from '../src/store/callStore';
 import { spacing, useTheme } from '../src/theme/tokens';
 
-const ORDER = ['phone', 'home', 'work', 'settings', 'go-back'];
+const ORDER = ['volume', 'phone', 'home', 'work', 'settings', 'go-back'];
 
 export default function MoreScreen() {
   const router = useRouter();
+  // Calling is on the main menu already; during a trip this is the way to it.
+  const inTrip = useLocalSearchParams<{ from?: string }>().from === 'trip';
+  const volume = useMediaVolume();
+  // Volume entered: Up and Down move the slider until Back.
+  const [adjusting, setAdjusting] = useState(false);
   const { colors } = useTheme();
   const homePlace = useAppStore((s) => s.homePlace);
   const workPlace = useAppStore((s) => s.workPlace);
@@ -36,25 +43,35 @@ export default function MoreScreen() {
     stopEditing();
   };
 
-  // Hardware/gesture Back steps out of the map, then the search, before More.
+  // Hardware/gesture Back steps out of the slider, map or search before More.
   useEffect(() => {
-    if (!editing) return;
+    if (!editing && !adjusting) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       releaseRinging();
-      if (pickingOnMap) setPickingOnMap(false);
+      if (adjusting) setAdjusting(false);
+      else if (pickingOnMap) setPickingOnMap(false);
       else setEditing(null);
       return true;
     });
     return () => sub.remove();
-  }, [editing, pickingOnMap]);
+  }, [adjusting, editing, pickingOnMap]);
 
   const focus = useFocusScope({
     id: 'more',
     priority: 0,
-    order: ORDER,
-    initial: 'phone',
+    order: inTrip ? ORDER : ORDER.filter((id) => id !== 'phone'),
+    initial: 'volume',
+    onMove: (direction, current) => {
+      if (!adjusting || current !== 'volume') return false;
+      volume.change(direction === 'up' ? 1 : -1);
+      return true;
+    },
+    onFocusChange: (id) => {
+      if (id !== 'volume') setAdjusting(false);
+    },
     onEnter: (id) => {
       switch (id) {
+        case 'volume': setAdjusting((v) => !v); return;
         case 'phone': router.push('/contacts'); return;
         case 'home': setEditing('home'); return;
         case 'work': setEditing('work'); return;
@@ -63,6 +80,10 @@ export default function MoreScreen() {
       }
     },
     onBack: () => {
+      if (adjusting) {
+        setAdjusting(false);
+        return true;
+      }
       router.back();
       return true;
     },
@@ -78,16 +99,25 @@ export default function MoreScreen() {
       >
         {!editing && (
           <View style={{ flex: 1, gap: spacing.md }}>
-            <MenuRow
-              id="phone"
+            <VolumeRow
               focus={focus}
-              icon="call"
-              iconColor={colors.success}
-              title="Call someone?"
-              subtitle={lastContact?.name ?? 'Favourites & phone contacts'}
-              trailingColor={colors.onSurfaceVariant}
-              onPress={() => router.push('/contacts')}
+              fraction={volume.fraction}
+              adjusting={adjusting}
+              onSet={volume.setFraction}
+              onPress={() => setAdjusting((v) => !v)}
             />
+            {inTrip && (
+              <MenuRow
+                id="phone"
+                focus={focus}
+                icon="call"
+                iconColor={colors.success}
+                title="Call someone?"
+                subtitle={lastContact?.name ?? 'Favourites & phone contacts'}
+                trailingColor={colors.onSurfaceVariant}
+                onPress={() => router.push('/contacts')}
+              />
+            )}
             <MenuRow
               id="home"
               focus={focus}

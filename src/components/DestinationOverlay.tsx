@@ -1,5 +1,5 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useFocusScope } from '../input/useFocusScope';
 import { SLIDE_MS } from '../navigation/transitions';
@@ -10,14 +10,18 @@ import { savedLabel } from '../services/savedPlaces';
 import { useVoiceSearch } from '../services/voiceSearch';
 import { radius, spacing, type, useTheme } from '../theme/tokens';
 import { Focusable } from './Focusable';
+import { ShortcutCard } from './QuickActions';
 
 const SEARCH_DEBOUNCE_MS = 600;
 const MIN_SEARCH_CHARS = 3;
+const CARD_HEIGHT = 88;
 
 type Props = {
   onClose: () => void;
   onPick: (place: PlaceResult) => void;
   saveAs?: 'home' | 'work' | null;
+  /** An unset Home or Work was chosen: the next place picked should be saved as it. */
+  onSetSaved?: (kind: 'home' | 'work') => void;
   initialQuery?: string;
   /** 'origin' turns this into a "where from?" search. */
   mode?: 'destination' | 'origin';
@@ -32,6 +36,7 @@ export function DestinationOverlay({
   onClose,
   onPick,
   saveAs = null,
+  onSetSaved,
   initialQuery = '',
   mode = 'destination',
   onPickCurrentLocation,
@@ -39,6 +44,8 @@ export function DestinationOverlay({
   autoFocus = false,
 }: Props) {
   const { colors } = useTheme();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const rowTops = useRef(new Map<string, number>());
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<PlaceResult[]>([]);
@@ -122,9 +129,9 @@ export function DestinationOverlay({
   }, [near, query, runSearch, searchKey]);
 
   const savedItems = useMemo(() => {
-    const items: Array<{ id: string; label: string; place: SavedPlace | null; icon: keyof typeof MaterialIcons.glyphMap; color: string }> = [
-      { id: 'dest-home', label: 'Home', place: homePlace, icon: 'home', color: colors.secondary },
-      { id: 'dest-work', label: 'Work', place: workPlace, icon: 'work', color: colors.primary },
+    const items: Array<{ id: string; kind: 'home' | 'work'; label: string; place: SavedPlace | null; icon: keyof typeof MaterialIcons.glyphMap; color: string }> = [
+      { id: 'dest-home', kind: 'home', label: 'Home', place: homePlace, icon: 'home', color: colors.secondary },
+      { id: 'dest-work', kind: 'work', label: 'Work', place: workPlace, icon: 'work', color: colors.primary },
     ];
     return items;
   }, [colors.primary, colors.secondary, homePlace, workPlace]);
@@ -138,7 +145,7 @@ export function DestinationOverlay({
   const order = [
     'dest-search',
     'dest-voice',
-    ...(onPickCurrentLocation ? ['dest-current'] : []),
+    ...(onPickCurrentLocation && !saveAs ? ['dest-current'] : []),
     ...(showPickOnMap ? ['dest-pick-map'] : []),
     ...(showShortcuts ? savedItems.map((i) => i.id) : []),
     ...results.map((r) => `res-${r.id}`),
@@ -163,6 +170,24 @@ export function DestinationOverlay({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const chooseSaved = (item: (typeof savedItems)[number]) => {
+    if (item.place) {
+      onPick({
+        id: item.place.id,
+        name: item.place.name,
+        subtitle: item.place.subtitle ?? item.label,
+        coordinate: { latitude: item.place.latitude, longitude: item.place.longitude },
+      });
+      return;
+    }
+    // Not set yet: search for it, and keep what gets picked.
+    setQuery('');
+    onSetSaved?.(item.kind);
+    scope.focus('dest-search');
+    setTextEditing(true);
+    inputRef.current?.focus();
   };
 
   const scope = useFocusScope({
@@ -200,20 +225,7 @@ export function DestinationOverlay({
         return;
       }
       const saved = savedItems.find((item) => item.id === id);
-      if (saved) {
-        if (saved.place) {
-          onPick({
-            id: saved.place.id,
-            name: saved.place.name,
-            subtitle: saved.place.subtitle ?? saved.label,
-            coordinate: { latitude: saved.place.latitude, longitude: saved.place.longitude },
-          });
-        } else {
-          setQuery(saved.label);
-          inputRef.current?.focus();
-        }
-        return;
-      }
+      if (saved) return chooseSaved(saved);
       const result = results.find((r) => `res-${r.id}` === id);
       if (result) onPick(result);
     },
@@ -279,6 +291,18 @@ export function DestinationOverlay({
 
   const searchFocused = scope.isFocused('dest-search');
 
+  // Keep the highlighted card on screen while moving with the bike buttons.
+  useEffect(() => {
+    const top = scope.focusedId ? rowTops.current.get(scope.focusedId) : undefined;
+    scrollRef.current?.scrollTo({ y: top == null ? 0 : Math.max(0, top - CARD_HEIGHT) });
+  }, [scope.focusedId]);
+
+  const slot = (id: string, row: ReactNode) => (
+    <View key={id} onLayout={(event) => rowTops.current.set(id, event.nativeEvent.layout.y)}>
+      {row}
+    </View>
+  );
+
   return (
     <View
       style={{
@@ -339,10 +363,10 @@ export function DestinationOverlay({
             autoCapitalize="none"
             onSubmitEditing={() => void submitSearch()}
             placeholder={
-              mode === 'origin'
-                ? 'Search starting point'
-                : saveAs
-                  ? `Search to save ${saveAs}`
+              saveAs
+                ? `Search to save ${saveAs}`
+                : mode === 'origin'
+                  ? 'Search starting point'
                   : 'Search destination'
             }
             placeholderTextColor={colors.onSurfaceVariant}
@@ -444,117 +468,69 @@ export function DestinationOverlay({
         {!!voice.error && <Text style={[type.bodySm, { color: colors.error }]}>{voice.error}</Text>}
 
         <ScrollView
+          ref={scrollRef}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="none"
           showsVerticalScrollIndicator={false}
-          style={{ flex: 1, minHeight: 0 }}
-          contentContainerStyle={{ gap: spacing.xs, paddingBottom: spacing.xs }}
+          // The padding leaves room for the highlight ring inside the list.
+          style={{ flex: 1, minHeight: 0, marginHorizontal: -spacing.sm }}
+          contentContainerStyle={{ gap: spacing.md, padding: spacing.sm }}
         >
-          {onPickCurrentLocation && (
-            <Focusable
+          {onPickCurrentLocation && !saveAs && slot('dest-current',
+            <ShortcutCard
               id="dest-current"
               focus={scope}
+              label="Current location"
+              subtitle="Start from where you are"
+              icon="my-location"
+              iconColor={colors.primary}
+              iconSize={40}
               onPress={() => {
                 inputRef.current?.blur();
                 setTextEditing(false);
                 onPickCurrentLocation();
               }}
-              accessibilityLabel="Use current location"
-              style={{
-                minHeight: 56,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: spacing.sm,
-                paddingHorizontal: spacing.sm,
-                paddingVertical: spacing.sm,
-                backgroundColor: colors.surfaceContainer,
-                borderColor: colors.outlineVariant,
-              }}
-            >
-              <MaterialIcons name="my-location" size={20} color={colors.primary} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={[type.labelLg, { color: colors.onSurface }]}>Current location</Text>
-                <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
-                  Start from where you are
-                </Text>
-              </View>
-            </Focusable>
+              style={{ height: CARD_HEIGHT }}
+            />,
           )}
 
-          {showPickOnMap && onPickOnMap && (
-            <Focusable
+          {showPickOnMap && onPickOnMap && slot('dest-pick-map',
+            <ShortcutCard
               id="dest-pick-map"
               focus={scope}
+              label={mapLabel}
+              subtitle="Long press, then confirm"
+              icon="map"
+              iconColor={colors.error}
+              iconSize={40}
               onPress={() => {
                 inputRef.current?.blur();
                 setTextEditing(false);
                 onPickOnMap();
               }}
-              accessibilityLabel={mapLabel}
-              style={{
-                minHeight: 56,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: spacing.sm,
-                paddingHorizontal: spacing.sm,
-                paddingVertical: spacing.sm,
-                backgroundColor: colors.surfaceContainer,
-                borderColor: colors.outlineVariant,
-              }}
-            >
-              <MaterialIcons name="map" size={20} color={colors.error} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={[type.labelLg, { color: colors.onSurface }]}>{mapLabel}</Text>
-                <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
-                  Long press anywhere, then confirm
-                </Text>
-              </View>
-            </Focusable>
+              style={{ height: CARD_HEIGHT }}
+            />,
           )}
 
-          {showShortcuts && (
-            <View style={{ flexDirection: 'row', gap: spacing.xs }}>
-              {savedItems.map((item) => (
-                <Focusable
-                  key={item.id}
-                  id={item.id}
-                  focus={scope}
-                  onPress={() => {
-                    if (item.place) {
-                      onPick({ id: item.place.id, name: item.place.name, subtitle: item.place.subtitle ?? item.label, coordinate: { latitude: item.place.latitude, longitude: item.place.longitude } });
-                    } else {
-                      setQuery('');
-                      inputRef.current?.focus();
-                    }
-                  }}
-                  style={{
-                    flex: 1,
-                    minHeight: 56,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: spacing.sm,
-                    padding: spacing.sm,
-                    backgroundColor: colors.surfaceContainer,
-                    borderColor: colors.outlineVariant,
-                  }}
-                >
-                  <MaterialIcons name={item.icon} size={22} color={item.color} />
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={[type.labelLg, { color: colors.onSurface }]}>{item.label}</Text>
-                    <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
-                      {item.place?.name ?? 'Not set'}
-                    </Text>
-                  </View>
-                </Focusable>
-              ))}
-            </View>
-          )}
+          {showShortcuts && savedItems.map((item) => slot(item.id,
+            <ShortcutCard
+              id={item.id}
+              focus={scope}
+              label={item.label}
+              subtitle={item.place ? (item.place.subtitle ?? item.place.name) : `Set ${item.label}`}
+              mono
+              icon={item.icon}
+              iconColor={item.color}
+              iconSize={40}
+              onPress={() => chooseSaved(item)}
+              style={{ height: CARD_HEIGHT }}
+            />,
+          ))}
 
           {!!error && <Text style={[type.bodySm, { color: colors.error }]}>{error}</Text>}
 
-          {results.map((result) => (
+          {results.map((result) => slot(`res-${result.id}`,
             <Focusable
-              key={result.id}
               id={`res-${result.id}`}
               focus={scope}
               onPress={() => onPick(result)}
@@ -574,7 +550,7 @@ export function DestinationOverlay({
                 <Text style={[type.labelLg, { color: colors.onSurface }]} numberOfLines={1}>{result.name}</Text>
                 <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]} numberOfLines={1}>{result.subtitle}</Text>
               </View>
-            </Focusable>
+            </Focusable>,
           ))}
         </ScrollView>
     </View>

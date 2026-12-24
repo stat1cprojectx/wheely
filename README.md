@@ -2,18 +2,20 @@
 
 A dashboard for a portrait-mounted phone on a motorcycle: navigation, calls and music, all usable with the handlebar buttons (**Up, Down, Enter, Back**). Touch works too. Android only; built with Expo Router and React Native.
 
+Current version: **0.10.0 (Preview 10)**, a prototype road-tested on a Honda H'ness and a Nothing Phone 2.
+
 ## What it does
 
 - **Navigation:** search (typed or by voice), Home and Work, pick on map, route preview, turn-by-turn with matching turn icons, speed-based zoom, auto reroute, pause and resume.
 - **Calls:** call favourites and contacts, answer, decline and hang up from the bike. Back never ends a call.
-- **Music:** play, pause, next and previous for whatever the phone is playing. Play from silence starts your preferred music app.
+- **Music:** play, pause, next and previous for whatever the phone is playing. Play from silence starts your preferred music app. The music card shows the song and artist over the album cover, and More has a media volume slider.
 - **Dashboard basics:** click sounds for button presses, screen stays on, dark and light themes.
 
 | Route | Screen |
 | --- | --- |
-| `/` | Where to? / Home / Work / Call someone?, music controls, More |
-| `/navigation` | Search, map pick, route preview and the ride |
-| `/more` | Call someone?, Update Home, Update Work, Settings |
+| `/` | Where to?, Call someone?, music, More |
+| `/navigation` | Search (with Home and Work), map pick, route preview and the ride |
+| `/more` | Volume, Update Home, Update Work, Settings (and Call someone? during a trip) |
 | `/contacts` | Last contacted, favourites, find a contact |
 | `/settings` | Display, audio, rerouting, music app, button sounds, controller |
 | `/controller` | Bike button status, last button received, on-screen test pad |
@@ -35,9 +37,9 @@ npx eas-cli build -p android --profile development
 npx expo start --dev-client --tunnel   # serves a development build
 ```
 
-Before each new preview, raise `version` in `app.json` and `package.json`. EAS raises the Android build number itself. Settings shows both.
+Before each new preview, raise `version` in `app.json`, `package.json` and `package-lock.json`. EAS raises the Android build number itself. Settings shows both.
 
-`EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` must be set in the EAS `development` environment (both profiles use it) and in your shell for local runs. The key needs Routes API, Places API (New) and Maps SDK for Android; snapping map pins also uses the Roads API.
+`EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` must be set in the EAS `development` environment (both profiles use it) and in your shell for local runs; `app.config.js` adds it to the Android manifest. The key needs Routes API, Places API (New) and Maps SDK for Android; snapping map pins also uses the Roads API.
 
 ### Expo Go
 
@@ -47,8 +49,14 @@ Before each new preview, raise `version` in `app.json` and `package.json`. EAS r
 
 1. **Bike buttons:** run Honda RoadSync once after ignition-on, then force-stop it. The bike forgets the button setup at ignition-off.
 2. **Calls:** Call someone? → **Set up bike calls**, then allow phone access and "Display over other apps".
-3. **Option greyed out?** For apps installed from an APK, open Wheely's app info → ⋮ → **Allow restricted settings**.
-4. **Music:** the first Play asks which app to use. Change it later in Settings → Music app.
+3. **Music:** the first Play asks which app to use. Change it later in Settings → Music app.
+4. **Song names and covers:** Settings → **Song names**, then turn on notification access for Wheely.
+
+### Installing the APK
+
+- **Play Protect blocks the install?** In some countries it blocks APKs that declare notification access. Install with `adb install -r <file>.apk`, or pause Play Protect scanning for the install and turn it back on.
+- **A permission switch is greyed out?** Open Wheely's app info → ⋮ → **Allow restricted settings**.
+- Install updates over the old app. Uninstalling loses saved places and favourites.
 
 ## Bike buttons
 
@@ -79,8 +87,7 @@ Google maps, search and two-wheeler routes are used when the key is set. Without
 
 ## Not built yet
 
-- Spoken turn directions (the speaker button and voice wake word are toggles only).
+- Spoken turn directions (the speaker button is a toggle only).
 - Setting up the bike buttons without RoadSync.
-- Helmet Audio volume is a placeholder.
 
 A Play Store release also needs a call log permission declaration; see "Before any public release" in `AGENTS.md`.

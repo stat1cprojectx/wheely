@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { AppShell } from '../src/components/AppShell';
 import { BackDock } from '../src/components/BackDock';
 import { SettingsRow } from '../src/components/SettingsRow';
@@ -9,11 +9,11 @@ import { TogglePill } from '../src/components/TogglePill';
 import { buildLabel } from '../src/config/buildInfo';
 import { BIKE_STATE_TEXT } from '../src/input/bikeButtons';
 import { useFocusScope } from '../src/input/useFocusScope';
-import { openMusicPicker } from '../src/services/media';
+import { openMusicPicker, openSongAccessSettings, useMediaStore } from '../src/services/media';
 import { useAppStore } from '../src/store/appStore';
 import { radius, spacing, type, useTheme } from '../src/theme/tokens';
 
-const ORDER = ['theme', 'helmet', 'voice', 'visor', 'units', 'reroute', 'music', 'sounds', 'controller', 'go-back'];
+const ORDER = ['theme', 'units', 'reroute', 'music', 'song-names', 'song-help', 'sounds', 'controller', 'go-back'];
 /** Rows keep this height and the list scrolls. */
 const ROW_HEIGHT = 92;
 
@@ -22,9 +22,6 @@ export default function SettingsScreen() {
   const { colors } = useTheme();
   const {
     theme, setTheme, toggleTheme,
-    volume, adjustVolume,
-    voiceWake, toggleVoiceWake,
-    visorContrast, toggleVisorContrast,
     units, toggleUnits,
     hidEnabled,
     autoReroute, toggleAutoReroute,
@@ -35,42 +32,29 @@ export default function SettingsScreen() {
   const toggleButtonSounds = useAppStore((s) => s.toggleButtonSounds);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const rowTops = useRef(new Map<string, number>());
-  const [volumeMode, setVolumeMode] = useState(false);
+  const songAccess = useMediaStore((s) => s.songAccess);
+  // Shown until song names work: sideloaded installs can have the switch locked.
+  const needsSongHelp = songAccess === false;
 
   const focus = useFocusScope({
     id: 'settings',
     priority: 0,
-    order: ORDER,
+    order: needsSongHelp ? ORDER : ORDER.filter((id) => id !== 'song-help'),
     initial: 'theme',
-    onMove: (direction, current) => {
-      if (volumeMode && current === 'helmet') {
-        adjustVolume(direction === 'up' ? 10 : -10);
-        return true;
-      }
-      return false;
-    },
-    onFocusChange: (id) => {
-      if (id !== 'helmet') setVolumeMode(false);
-    },
     onEnter: (id) => {
       switch (id) {
         case 'theme': toggleTheme(); return;
-        case 'helmet': setVolumeMode((v) => !v); return;
-        case 'voice': toggleVoiceWake(); return;
-        case 'visor': toggleVisorContrast(); return;
         case 'units': toggleUnits(); return;
         case 'reroute': toggleAutoReroute(); return;
         case 'music': openMusicPicker('settings'); return;
+        case 'song-names': openSongAccessSettings(); return;
+        case 'song-help': void Linking.openSettings(); return;
         case 'sounds': toggleButtonSounds(); return;
         case 'controller': router.push('/controller'); return;
         case 'go-back': router.back(); return;
       }
     },
     onBack: () => {
-      if (volumeMode) {
-        setVolumeMode(false);
-        return true;
-      }
       router.back();
       return true;
     },
@@ -107,25 +91,6 @@ export default function SettingsScreen() {
     </View>
   );
 
-  const volumeControl = (
-    <View style={{ flexDirection: 'row', gap: spacing.xs }}>
-      <Pressable
-        accessibilityLabel="Decrease helmet volume"
-        onPress={() => adjustVolume(-10)}
-        style={{ width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.surfaceContainerHigh, borderWidth: 1, borderColor: colors.outlineVariant, alignItems: 'center', justifyContent: 'center' }}
-      >
-        <MaterialIcons name="remove" size={24} color={colors.onSurface} />
-      </Pressable>
-      <Pressable
-        accessibilityLabel="Increase helmet volume"
-        onPress={() => adjustVolume(10)}
-        style={{ width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.surfaceContainerHigh, borderWidth: 1, borderColor: colors.outlineVariant, alignItems: 'center', justifyContent: 'center' }}
-      >
-        <MaterialIcons name="add" size={24} color={colors.onSurface} />
-      </Pressable>
-    </View>
-  );
-
   return (
     <AppShell footer={<BackDock focus={focus} onBack={() => router.back()} />}>
       <View style={{ flex: 1, gap: spacing.sm }}>
@@ -152,47 +117,6 @@ export default function SettingsScreen() {
             subtitle={theme === 'dark' ? 'Dark mode' : 'Light mode'}
             right={themeControl}
             onPress={toggleTheme}
-          />,
-        )}
-        {slot('helmet',
-          <SettingsRow
-            id="helmet"
-            focus={focus}
-            icon="headset-mic"
-            iconColor={colors.success}
-            title="Helmet Audio"
-            subtitle={
-              <Text style={[type.bodyMd, { color: colors.onSurfaceVariant }]}>
-                Intercom • <Text style={{ fontFamily: type.monoMd.fontFamily, fontWeight: '600' as const }}>{volume}%</Text>
-              </Text>
-            }
-            focusHint={volumeMode ? '↑ / ↓ volume • Back when done' : 'Enter to adjust with the bike buttons'}
-            right={volumeControl}
-            onPress={() => setVolumeMode((v) => !v)}
-          />,
-        )}
-        {slot('voice',
-          <SettingsRow
-            id="voice"
-            focus={focus}
-            icon="record-voice-over"
-            iconColor={colors.tertiary}
-            title="Voice Wake Word"
-            subtitle={voiceWake ? 'Hands-free wake word on' : 'Hands-free wake word off'}
-            right={<TogglePill on={voiceWake} />}
-            onPress={toggleVoiceWake}
-          />,
-        )}
-        {slot('visor',
-          <SettingsRow
-            id="visor"
-            focus={focus}
-            icon="contrast"
-            iconColor={colors.secondary}
-            title="Visor Contrast"
-            subtitle={visorContrast ? 'Bold visor contrast on' : 'Standard contrast'}
-            right={<TogglePill on={visorContrast} />}
-            onPress={toggleVisorContrast}
           />,
         )}
         {slot('units',
@@ -233,6 +157,36 @@ export default function SettingsScreen() {
             subtitle={musicApp?.label ?? 'Asked on first Play'}
             right={<MaterialIcons name="chevron-right" size={38} color={colors.onSurfaceVariant} />}
             onPress={() => openMusicPicker('settings')}
+          />,
+        )}
+        {slot('song-names',
+          <SettingsRow
+            id="song-names"
+            focus={focus}
+            icon="lyrics"
+            iconColor={colors.success}
+            title="Song names"
+            subtitle={
+              songAccess === null
+                ? 'Not available in this build'
+                : songAccess
+                  ? 'Showing song and artist'
+                  : 'Allow notification access'
+            }
+            right={<TogglePill on={!!songAccess} />}
+            onPress={openSongAccessSettings}
+          />,
+        )}
+        {needsSongHelp && slot('song-help',
+          <SettingsRow
+            id="song-help"
+            focus={focus}
+            icon="help-outline"
+            iconColor={colors.onSurfaceVariant}
+            title="Option greyed out?"
+            subtitle="⋮ → Allow restricted settings"
+            right={<MaterialIcons name="chevron-right" size={38} color={colors.onSurfaceVariant} />}
+            onPress={() => void Linking.openSettings()}
           />,
         )}
         {slot('sounds',

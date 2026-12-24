@@ -18,7 +18,7 @@ import { SlideSwap } from '../src/components/SlideSwap';
 import { useFocusScope, type FocusApi } from '../src/input/useFocusScope';
 import { adaptiveNavCamera } from '../src/services/camera';
 import { closeMusicPicker, skipTrack, togglePlayback } from '../src/services/media';
-import { getCurrentLocation, watchLocation, type LatLng } from '../src/services/location';
+import { getCurrentLocation, getFreshLocation, watchLocation, type LatLng } from '../src/services/location';
 import {
   bearingBetween,
   distanceMeters,
@@ -28,6 +28,7 @@ import {
   formatSpeed,
   headingDeltaDegrees,
   isAbortError,
+  projectRoute,
   reverseGeocodePoint,
   routeNotice,
   type PlaceResult,
@@ -71,8 +72,12 @@ const REROUTED_NOTICE_MS = 4000;
 /** Movement needed before the direction between two fixes means anything. */
 const BEARING_MIN_METERS = 3;
 const REROUTE_MIN_MOVE_METERS = 30;
-const IGNORE_COOLDOWN_MS = 45000;
 const REROUTE_MAX_INTERVAL_MS = 30000;
+
+/** How far from the route counts as off it, given how good the GPS is. */
+function offRouteLimit(fix: LatLng) {
+  return Math.min(OFF_ROUTE_MAX_DISTANCE, Math.max(OFF_ROUTE_MIN_DISTANCE, 25 + (fix.accuracy ?? 0)));
+}
 
 function parseCoord(value: string | number | null | undefined) {
   if (value == null || value === '') return Number.NaN;
@@ -119,11 +124,12 @@ export default function NavigationScreen() {
     params.saveAs === 'home' || params.saveAs === 'work' ? params.saveAs : null,
   );
   const [initialQuery, setInitialQuery] = useState(params.initialQuery ?? '');
+  /** Saving Home or Work was started from the search list; Back returns to it. */
+  const savingFromSearchRef = useRef(false);
   const [mapPickMode, setMapPickMode] = useState(false);
   const [northLocked, setNorthLocked] = useState(false);
   const [offRouteSuggested, setOffRouteSuggested] = useState<RoutePlan | null>(null);
   const [rerouteLoading, setRerouteLoading] = useState(false);
-  const [rerouteDismissed, setRerouteDismissed] = useState(false);
   const [rerouted, setRerouted] = useState(false);
   const autoReroute = useAppStore((s) => s.autoReroute);
   const [smoothedSpeed, setSmoothedSpeed] = useState<number | null>(null);
@@ -174,7 +180,10 @@ export default function NavigationScreen() {
   const routeAbortRef = useRef<AbortController | null>(null);
   /** START from a chosen starting point is fetching the route from here. */
   const startAbortRef = useRef<AbortController | null>(null);
-  const snoozeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** A route the rider chose to IGNORE: START must not ride it again. */
+  const ignoredRouteRef = useRef<RoutePlan | null>(null);
+  /** The paused or finished ride was simulated, so live GPS is far from it. */
+  const simulatedRef = useRef(false);
   phaseRef.current = phase;
   searchRef.current = search;
   mapPickModeRef.current = mapPickMode;
@@ -215,15 +224,12 @@ export default function NavigationScreen() {
   const clearOffRoute = useCallback(() => {
     rerouteAbortRef.current?.abort();
     rerouteAbortRef.current = null;
-    clearTimeout(snoozeTimerRef.current ?? undefined);
-    snoozeTimerRef.current = null;
     offRouteSinceRef.current = null;
     onRouteSinceRef.current = null;
     rerouteOriginRef.current = null;
     rerouteCountRef.current = 0;
     setOffRouteSuggested(null);
     setRerouteLoading(false);
-    setRerouteDismissed(false);
   }, []);
 
   const leavingRef = useRef(false);
@@ -246,6 +252,11 @@ export default function NavigationScreen() {
   }, [clearOffRoute, router]);
 
   const closeSearch = useCallback(() => {
+    if (savingFromSearchRef.current) {
+      savingFromSearchRef.current = false;
+      setSaveAs(null);
+      return;
+    }
     // Nothing chosen yet: leave with the search still showing, not an empty preview.
     if (!destinationChosen && phaseRef.current === 'preview') {
       stopNavigation();
@@ -260,7 +271,6 @@ export default function NavigationScreen() {
     rerouteAbortRef.current?.abort();
     routeAbortRef.current?.abort();
     reverseAbortRef.current?.abort();
-    clearTimeout(snoozeTimerRef.current ?? undefined);
   }, []);
 
   const applyLocation = useCallback(
@@ -281,23 +291,27 @@ export default function NavigationScreen() {
     [setCurrent],
   );
 
-  // Live GPS is ignored while Simulate Ride drives the puck, while a custom
-  // start is being explored, and after arrival so the finished pins stay put.
+  // Live GPS is ignored while Simulate Ride drives the puck (or has paused it),
+  // while a custom start is being explored, and after arrival so the finished
+  // pins stay put.
   useEffect(() => {
-    if (simulating || origin || resumeDistance !== null || phase === 'complete') return;
+    if (simulating || origin || (resumeDistance !== null && simulatedRef.current) || phase === 'complete') return;
+    let cancelled = false;
     getCurrentLocation()
-      .then(applyLocation)
-      .catch((e) => setError(e instanceof Error ? e.message : 'Location unavailable'));
+      .then((coord) => {
+        if (!cancelled) applyLocation(coord);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : 'Location unavailable');
+      });
     const stop = watchLocation(applyLocation, (e) =>
       setError(e instanceof Error ? e.message : 'Location unavailable'),
     );
-    return stop;
+    return () => {
+      cancelled = true;
+      stop();
+    };
   }, [applyLocation, origin, phase, resumeDistance, setError, simulating]);
-
-  useEffect(() => {
-    if (origin || routeOrigin || !current) return;
-    setRouteOrigin(current);
-  }, [current, origin, routeOrigin]);
 
   const desiredOrigin = origin?.coordinate ?? routeOrigin;
   const routedFor = useRef<string | null>(null);
@@ -313,6 +327,22 @@ export default function NavigationScreen() {
     params.lon ?? '',
   ].join('|');
   const appliedParamKeyRef = useRef(paramKey);
+
+  // The trip starts from a new, fresh fix: never from a remembered position.
+  useEffect(() => {
+    if (origin || routeOrigin) return;
+    const controller = new AbortController();
+    getFreshLocation(controller.signal)
+      .then((coord) => {
+        if (controller.signal.aborted) return;
+        applyLocation(coord);
+        setRouteOrigin(coord);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Location unavailable');
+      });
+    return () => controller.abort();
+  }, [applyLocation, origin, paramKey, routeOrigin, setError]);
   useEffect(() => {
     if (appliedParamKeyRef.current === paramKey) return;
     appliedParamKeyRef.current = paramKey;
@@ -325,11 +355,13 @@ export default function NavigationScreen() {
     useNavigationStore.getState().clear();
     lastCoordRef.current = null;
     arrivalRef.current = false;
+    simulatedRef.current = false;
     setPhase('preview');
     setSearch(params.openSearch === 'destination' || params.openSearch === 'origin' ? params.openSearch : null);
     setSaveAs(params.saveAs === 'home' || params.saveAs === 'work' ? params.saveAs : null);
     setInitialQuery(params.initialQuery ?? '');
     setSelectedDestination(null);
+    savingFromSearchRef.current = false;
     setDestinationChosen(
       (Number.isFinite(parseCoord(params.lat)) && Number.isFinite(parseCoord(params.lon))) ||
         (params.openSearch !== 'destination' &&
@@ -413,17 +445,13 @@ export default function NavigationScreen() {
   }, [projection, route]);
 
   // Continuously watch for off-route riding and suggest a fresh ride-quality
-  // route from the rider's real position. Ignoring a suggestion silences the
-  // prompt briefly but never stops monitoring or reaching the destination.
+  // route from the rider's real position.
   const offRouteDistance = projection?.distanceToRoute ?? 0;
   useEffect(() => {
     if (phase !== 'active' || simulating || !current || !destinationPlace || !routeDestination) return;
     const now = Date.now();
 
-    const limit = Math.min(
-      OFF_ROUTE_MAX_DISTANCE,
-      Math.max(OFF_ROUTE_MIN_DISTANCE, 25 + (current.accuracy ?? 0)),
-    );
+    const limit = offRouteLimit(current);
     const speedNow = current.speed ?? 0;
     const wrongWay =
       speedNow > 3 &&
@@ -452,8 +480,7 @@ export default function NavigationScreen() {
 
     const sustained =
       offRouteSinceRef.current != null && now - offRouteSinceRef.current >= OFF_ROUTE_SUSTAIN_MS;
-    // IGNORE pauses requests too, so ignored suggestions cost nothing.
-    if (!sustained || (rerouteDismissed && !autoReroute)) return;
+    if (!sustained) return;
     const movedEnough =
       !rerouteOriginRef.current ||
       distanceMeters(rerouteOriginRef.current, current) >= REROUTE_MIN_MOVE_METERS;
@@ -497,7 +524,6 @@ export default function NavigationScreen() {
     offRouteDistance,
     phase,
     projection,
-    rerouteDismissed,
     routeDestination,
     setRoute,
     simulating,
@@ -606,6 +632,7 @@ export default function NavigationScreen() {
       startAbortRef.current = null;
       useNavigationStore.getState().setLoading(false);
     }
+    savingFromSearchRef.current = false;
     setSaveAs(null);
     setInitialQuery('');
     setSearch(kind);
@@ -616,7 +643,8 @@ export default function NavigationScreen() {
       // Changing the end during/after a ride starts the new route from where
       // the rider actually is; the old traveled history is discarded.
       if ((finished || coveredDistance > ARRIVAL_METERS) && riderPoint) {
-        setOrigin({ coordinate: riderPoint, name: 'Current location' });
+        const from = simulatedRef.current ? riderPoint : (current ?? riderPoint);
+        setOrigin({ coordinate: from, name: 'Current location' });
       }
       reverseAbortRef.current?.abort();
       reverseAbortRef.current = null;
@@ -629,6 +657,7 @@ export default function NavigationScreen() {
       setMapRouteTarget(place.routeCoordinate ?? null);
       setDestination(place.name, place.subtitle, place.coordinate);
       if (saveAs) storeSavedPlace(saveAs, place);
+      savingFromSearchRef.current = false;
       setSaveAs(null);
       setInitialQuery('');
       setSearch(null);
@@ -639,7 +668,7 @@ export default function NavigationScreen() {
       setSimulating(false);
       setError(null);
     },
-    [clearOffRoute, clearPin, coveredDistance, finished, riderPoint, saveAs, setDestination, setError, setFollow],
+    [clearOffRoute, clearPin, coveredDistance, current, finished, riderPoint, saveAs, setDestination, setError, setFollow],
   );
 
   const openMapPick = useCallback(() => {
@@ -699,19 +728,11 @@ export default function NavigationScreen() {
     rerouteOriginRef.current = current;
   }, [clearOffRoute, current, offRouteSuggested, setFollow, setRoute]);
 
-  const ignoreReroute = useCallback(() => {
-    setRerouteDismissed(true);
-    // Drop the suggestion so a fresh one is fetched after the snooze.
-    rerouteAbortRef.current?.abort();
-    rerouteOriginRef.current = null;
-    setOffRouteSuggested(null);
-    setRerouteLoading(false);
-    clearTimeout(snoozeTimerRef.current ?? undefined);
-    snoozeTimerRef.current = setTimeout(() => setRerouteDismissed(false), IGNORE_COOLDOWN_MS);
-  }, []);
-
   const handlePickOrigin = useCallback(
     (place: PlaceResult) => {
+      if (saveAs) storeSavedPlace(saveAs, place);
+      savingFromSearchRef.current = false;
+      setSaveAs(null);
       setOrigin({ coordinate: place.coordinate, name: place.name });
       applyLocation(place.coordinate);
       setResumeDistance(null);
@@ -723,7 +744,7 @@ export default function NavigationScreen() {
       setFollow(false);
       setError(null);
     },
-    [applyLocation, setError, setFollow],
+    [applyLocation, saveAs, setError, setFollow],
   );
 
   const handlePickCurrentLocation = useCallback(() => {
@@ -736,26 +757,32 @@ export default function NavigationScreen() {
     arrivalRef.current = false;
     setPhase('preview');
     setFollow(false);
-    getCurrentLocation()
-      .then((coord) => {
-        applyLocation(coord);
-        setRouteOrigin(coord);
-      })
-      .catch((e) => setError(e instanceof Error ? e.message : 'Location unavailable'));
-  }, [applyLocation, setError, setFollow]);
+  }, [setFollow]);
 
   useEffect(() => () => startAbortRef.current?.abort(), []);
 
-  // A chosen starting point is only for previewing: riding always starts where
-  // the rider is, so the route is fetched again from there first.
-  const startFromHere = useCallback(async () => {
+  const beginRide = useCallback(() => {
+    arrivalRef.current = false;
+    simulatedRef.current = false;
+    clearOffRoute();
+    simDistanceRef.current = resumeDistance ?? 0;
+    tracker?.reset(resumeDistance ?? 0);
+    setResumeDistance(null);
+    setPhase('active');
+    setFollow(true);
+    setActiveStepIndex(route && route.steps.length > 1 ? 1 : 0);
+  }, [clearOffRoute, resumeDistance, route, setFollow, tracker]);
+
+  // Fetches the route again from where the rider is, then starts riding it.
+  // With `keepShownRoute`, a failed fetch rides the route already on screen.
+  const startFromHere = useCallback(async (keepShownRoute = false) => {
     if (startAbortRef.current || !destinationPlace || !routeDestination) return;
     const controller = new AbortController();
     startAbortRef.current = controller;
     setError(null);
     setLoading(true);
     try {
-      const here = await getCurrentLocation();
+      const here = await getFreshLocation(controller.signal);
       if (controller.signal.aborted) return;
       const plan = await fetchRoute(here, { ...destinationPlace, coordinate: routeDestination }, controller.signal);
       if (controller.signal.aborted) return;
@@ -763,7 +790,6 @@ export default function NavigationScreen() {
       routedFor.current = `${here.latitude.toFixed(5)},${here.longitude.toFixed(5)}->${routeDestination.latitude.toFixed(6)},${routeDestination.longitude.toFixed(6)}`;
       routeAbortRef.current?.abort();
       clearOffRoute();
-      tracker?.reset(0);
       applyLocation(here);
       setOrigin(null);
       setRouteOrigin(here);
@@ -772,43 +798,61 @@ export default function NavigationScreen() {
       setResumeDistance(null);
       simDistanceRef.current = 0;
       arrivalRef.current = false;
+      simulatedRef.current = false;
       setPhase('active');
       setFollow(true);
     } catch (e) {
-      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Route failed');
+      if (controller.signal.aborted) return;
+      if (keepShownRoute) {
+        setLoading(false);
+        beginRide();
+      } else {
+        setError(e instanceof Error ? e.message : 'Route failed');
+      }
     } finally {
       if (startAbortRef.current === controller) startAbortRef.current = null;
     }
-  }, [applyLocation, clearOffRoute, destinationPlace, routeDestination, setError, setFollow, setLoading, setRoute, tracker]);
+  }, [applyLocation, beginRide, clearOffRoute, destinationPlace, routeDestination, setError, setFollow, setLoading, setRoute]);
 
+  // Riding always starts from where the rider is. The route on screen is only
+  // used if it still begins there.
   const startNavigation = useCallback(() => {
     if (finished) {
       openSearch('destination');
       return;
     }
-    if (origin) {
+    if (startAbortRef.current) return;
+    // No routeOrigin yet means there is no fresh position to trust.
+    if (origin || !routeOrigin || !route || loading || ignoredRouteRef.current === route) {
       void startFromHere();
       return;
     }
-    arrivalRef.current = false;
-    clearOffRoute();
-    simDistanceRef.current = resumeDistance ?? 0;
-    tracker?.reset(resumeDistance ?? 0);
-    setResumeDistance(null);
-    setPhase('active');
-    setFollow(true);
-    setActiveStepIndex(route && route.steps.length > 1 ? 1 : 0);
-  }, [clearOffRoute, finished, openSearch, origin, resumeDistance, route, setFollow, startFromHere, tracker]);
+    if (!simulatedRef.current && current) {
+      const gap = projectRoute(current, route.coordinates)?.distanceToRoute ?? 0;
+      if (gap > offRouteLimit(current)) {
+        void startFromHere(true);
+        return;
+      }
+    }
+    beginRide();
+  }, [beginRide, current, finished, loading, openSearch, origin, route, routeOrigin, startFromHere]);
 
   // Back/EXIT during a ride pauses on the From/To preview, keeping the gray/blue
   // progress split so START resumes the remaining route.
   const pauseNavigation = useCallback(() => {
     clearOffRoute();
+    simulatedRef.current = simulating;
     setSimulating(false);
     setResumeDistance(projection?.distanceFromStart ?? simDistanceRef.current);
     setPhase('preview');
     setFollow(false);
-  }, [clearOffRoute, projection, setFollow]);
+  }, [clearOffRoute, projection, setFollow, simulating]);
+
+  // IGNORE ends the ride on the preview; START then gets a new route from here.
+  const ignoreReroute = useCallback(() => {
+    ignoredRouteRef.current = route;
+    pauseNavigation();
+  }, [pauseNavigation, route]);
 
   // Wherever the media card shows, a call takes its place instead of adding a second card.
   const hasMediaSection = !search && !mapPickMode;
@@ -886,6 +930,7 @@ export default function NavigationScreen() {
     const routeArrival = !!projection && projection.remainingMeters <= ARRIVAL_METERS;
     if (!routeArrival && !directArrival) return;
     arrivalRef.current = true;
+    simulatedRef.current = simulating;
     clearOffRoute();
     setSimulating(false);
     setFinished(true);
@@ -896,7 +941,7 @@ export default function NavigationScreen() {
     if (arrivedPoint) {
       applyLocation({ ...arrivedPoint, speed: 0, heading: arrivedPoint.heading ?? projection?.bearing ?? 0 });
     }
-  }, [applyLocation, clearOffRoute, current, destinationPlace, phase, projection, routeDestination, setFollow]);
+  }, [applyLocation, clearOffRoute, current, destinationPlace, phase, projection, routeDestination, setFollow, simulating]);
 
   const recenter = useCallback(() => {
     setRecenterToken((token) => token + 1);
@@ -930,9 +975,9 @@ export default function NavigationScreen() {
   const showRerouteCard =
     phase === 'active' &&
     !simulating &&
-    (autoReroute ? rerouteLoading || rerouted : !rerouteDismissed && (!!offRouteSuggested || rerouteLoading));
+    (autoReroute ? rerouteLoading || rerouted : !!offRouteSuggested || rerouteLoading);
   const showRerouteActions =
-    phase === 'active' && !simulating && !autoReroute && !!offRouteSuggested && !rerouteDismissed;
+    phase === 'active' && !simulating && !autoReroute && !!offRouteSuggested;
   const screenOrder = mapPickMode
     ? mapPickOrder(pendingPin)
     : isPreview
@@ -953,7 +998,7 @@ export default function NavigationScreen() {
         ? screenOrder
         : screenOrder.filter((id) => id !== 'prev' && id !== 'next');
 
-  const openMore = () => router.push('/more');
+  const openMore = () => router.push({ pathname: '/more', params: { from: 'trip' } });
   // A simulation picks up from where the ride has got to.
   const toggleSimulation = () => {
     if (!simulating) simDistanceRef.current = projection?.distanceFromStart ?? 0;
@@ -1038,6 +1083,14 @@ export default function NavigationScreen() {
   useEffect(() => {
     if (phase === 'preview' && !search && !mapPickMode) focusRef.current?.focus('start');
   }, [mapPickMode, phase, search]);
+
+  // The card can appear mid-ride: highlight FOLLOW then, so one Enter takes it.
+  useEffect(() => {
+    if (showRerouteActions) focusRef.current?.focus('reroute-follow');
+    else if (phaseRef.current === 'active' && focusRef.current?.focusedId?.startsWith('reroute-')) {
+      focusRef.current.focus(useNavigationStore.getState().follow ? 'exit' : 'recenter');
+    }
+  }, [showRerouteActions]);
 
   const roundControl = (
     id: string,
@@ -1154,7 +1207,7 @@ export default function NavigationScreen() {
               focus={focus}
               originName={origin?.name ?? 'Current location'}
               destinationName={destination}
-              loading={loading}
+              loading={loading || (!route && !error)}
               durationSeconds={previewDuration}
               distanceMeters={previewDistance}
               coveredDistance={coveredDistance}
@@ -1542,6 +1595,10 @@ export default function NavigationScreen() {
                   <DestinationOverlay
                     mode={search}
                     saveAs={saveAs}
+                    onSetSaved={(kind) => {
+                      savingFromSearchRef.current = true;
+                      setSaveAs(kind);
+                    }}
                     initialQuery={initialQuery}
                     onClose={closeSearch}
                     onPick={search === 'origin' ? handlePickOrigin : handlePickDestination}

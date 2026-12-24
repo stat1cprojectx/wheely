@@ -39,9 +39,6 @@ type AppState = {
   setMediaPlaying: (playing: boolean) => void;
   toggleMedia: () => void;
   theme: ThemeMode;
-  volume: number;
-  voiceWake: boolean;
-  visorContrast: boolean;
   units: UnitMode;
   hidEnabled: boolean;
   /** Off route: take the new route at once, or ask first. */
@@ -60,10 +57,6 @@ type AppState = {
   setBikeState: (state: BikeState | null) => void;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
-  setVolume: (value: number) => void;
-  adjustVolume: (delta: number) => void;
-  toggleVoiceWake: () => void;
-  toggleVisorContrast: () => void;
   toggleUnits: () => void;
   toggleAutoReroute: () => void;
   setHidEnabled: (enabled: boolean) => void;
@@ -80,9 +73,6 @@ export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
       theme: 'dark',
-      volume: 80,
-      voiceWake: true,
-      visorContrast: true,
       units: 'US',
       hidEnabled: true,
       autoReroute: true,
@@ -118,10 +108,6 @@ export const useAppStore = create<AppState>()(
       toggleMedia: () => set((s) => ({ mediaPlaying: !s.mediaPlaying, mediaStarted: true })),
       setTheme: (theme) => set({ theme }),
       toggleTheme: () => set((s) => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),
-      setVolume: (value) => set({ volume: Math.min(100, Math.max(0, value)) }),
-      adjustVolume: (delta) => set((s) => ({ volume: Math.min(100, Math.max(0, s.volume + delta)) })),
-      toggleVoiceWake: () => set((s) => ({ voiceWake: !s.voiceWake })),
-      toggleVisorContrast: () => set((s) => ({ visorContrast: !s.visorContrast })),
       toggleUnits: () => set((s) => ({ units: s.units === 'US' ? 'METRIC' : 'US' })),
       toggleAutoReroute: () => set((s) => ({ autoReroute: !s.autoReroute })),
       setHidEnabled: (hidEnabled) => set({ hidEnabled }),
@@ -146,9 +132,6 @@ export const useAppStore = create<AppState>()(
       storage: createJSONStorage(() => AsyncStorage),
       partialize: (s) => ({
         theme: s.theme,
-        volume: s.volume,
-        voiceWake: s.voiceWake,
-        visorContrast: s.visorContrast,
         units: s.units,
         hidEnabled: s.hidEnabled,
         autoReroute: s.autoReroute,

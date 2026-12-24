@@ -27,5 +27,6 @@ export const useNavigationStore = create<NavState>((set) => ({
   setLoading: (loading) => set({ loading }),
   setError: (error) => set({ error, loading: false }),
   setFollow: (follow) => set({ follow }),
-  clear: () => set({ route: null, loading: false, error: null, follow: true }),
+  // The last position goes too: the next trip must not start from it.
+  clear: () => set({ current: null, route: null, loading: false, error: null, follow: true }),
 }));

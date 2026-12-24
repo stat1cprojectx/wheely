@@ -29,6 +29,54 @@ export async function getCurrentLocation() {
   return toLatLng(position);
 }
 
+/** A position older than this is where the rider was, not where they are. */
+const FRESH_MAX_AGE_MS = 5000;
+const FRESH_GOOD_ACCURACY = 30;
+const FRESH_WAIT_MS = 6000;
+
+/**
+ * Where the rider is now, for starting a route. Android can hand out a
+ * remembered position first, so old fixes are skipped and a rough one is given a
+ * few seconds to improve.
+ */
+export async function getFreshLocation(signal?: AbortSignal): Promise<LatLng> {
+  const permission = await requestLocationPermission();
+  if (!permission.granted) {
+    throw new Error('Location permission is required for navigation.');
+  }
+  const accuracyOf = (position: Location.LocationObject) => position.coords.accuracy ?? Infinity;
+  const fresh = await new Promise<Location.LocationObject | null>((resolve) => {
+    let best: Location.LocationObject | null = null;
+    let subscription: Location.LocationSubscription | null = null;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', finish);
+      subscription?.remove();
+      resolve(best);
+    };
+    const timer = setTimeout(finish, FRESH_WAIT_MS);
+    signal?.addEventListener('abort', finish);
+    if (signal?.aborted) return finish();
+    Location.watchPositionAsync(
+      { accuracy: Location.Accuracy.Highest, timeInterval: 500, distanceInterval: 0 },
+      (position) => {
+        if (done || Date.now() - position.timestamp > FRESH_MAX_AGE_MS) return;
+        if (!best || accuracyOf(position) <= accuracyOf(best)) best = position;
+        if (accuracyOf(best) <= FRESH_GOOD_ACCURACY) finish();
+      },
+    )
+      .then((created) => {
+        if (done) created.remove();
+        else subscription = created;
+      })
+      .catch(finish);
+  });
+  return fresh ? toLatLng(fresh) : getCurrentLocation();
+}
+
 export function watchLocation(onLocation: (coord: LatLng) => void, onError?: (error: unknown) => void) {
   let subscription: Location.LocationSubscription | null = null;
   let cancelled = false;

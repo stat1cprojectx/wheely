@@ -4,9 +4,15 @@ import android.app.SearchManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.MediaMetadata
 import android.media.SoundPool
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -16,6 +22,7 @@ import android.view.KeyEvent
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
 
 /** A running music app answers a play command within this. */
 private const val FIRST_CHECK_MS = 2000L
@@ -24,10 +31,15 @@ private const val TRIES = 5
 /** The try on which the app is asked to "play music" instead of pressing play. */
 private const val SEARCH_TRY = 4
 private val SOUNDS = listOf("move", "select", "back")
+/** Longest side of the saved album cover, in pixels: wide enough to fill a card. */
+private const val COVER_PIXELS = 640
+/** The brightest a cover's tint may be, so white text stays readable on it. */
+private const val TINT_LEVEL = 96
 
 /**
- * Button click sounds, and control of whatever music app is on the phone. Needs
- * no permission: it sends the same play/pause/skip buttons a headset would.
+ * Button click sounds, media volume, and control of whatever music app is on the
+ * phone. Control needs no permission: it sends the same play/pause/skip buttons a
+ * headset would. Only the song's name and cover need "Notification access".
  */
 @Suppress("DEPRECATION")
 class WheelyMediaModule : Module() {
@@ -42,6 +54,11 @@ class WheelyMediaModule : Module() {
   private var starting: Promise? = null
   private var step: Runnable? = null
   private var opened = false
+
+  /** The album cover last saved for the app, where, and its tint. */
+  private var cover: Bitmap? = null
+  private var coverUri = ""
+  private var coverTint = ""
 
   private val context: Context?
     get() = appContext.reactContext
@@ -74,6 +91,16 @@ class WheelyMediaModule : Module() {
     }
 
     AsyncFunction("musicApps") { -> musicApps() }
+
+    Function("hasSongAccess") { hasSongAccess() }
+
+    Function("openSongAccessSettings") { openSongAccessSettings() }
+
+    Function("nowPlaying") { nowPlaying() }
+
+    Function("volume") { volume() }
+
+    Function("setVolume") { level: Int -> setVolume(level) }
 
     /** Starts music in the given app; resolves true once something is playing. */
     AsyncFunction("startPlayback") { target: String, promise: Promise ->
@@ -135,6 +162,139 @@ class WheelyMediaModule : Module() {
         attributes.contentType != AudioAttributes.CONTENT_TYPE_SONIFICATION &&
         attributes.contentType != AudioAttributes.CONTENT_TYPE_SPEECH
     }
+  }
+
+  private fun listener(context: Context) = ComponentName(context, NowPlayingService::class.java)
+
+  private fun hasSongAccess(): Boolean {
+    val context = context ?: return false
+    val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+      ?: return false
+    val mine = listener(context)
+    return enabled.split(':').any { ComponentName.unflattenFromString(it) == mine }
+  }
+
+  private fun openSongAccessSettings(): Boolean {
+    val context = context ?: return false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      // Straight to Wheely's own switch, where the phone allows it.
+      val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+        .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, listener(context).flattenToString())
+      if (open(detail)) return true
+    }
+    return open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+  }
+
+  /** Title, artist and cover of what is playing, or else of what was last paused. */
+  private fun nowPlaying(): Map<String, String>? {
+    val context = context ?: return null
+    val manager = context.getSystemService(MediaSessionManager::class.java) ?: return null
+    val sessions = try {
+      manager.getActiveSessions(listener(context))
+    } catch (e: SecurityException) {
+      return null
+    }
+    val playing = sessions.filter { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+    for (session in playing.ifEmpty { sessions }) {
+      val metadata = session.metadata ?: continue
+      val title = metadata.firstText(MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+        ?: continue
+      val artist = metadata.firstText(
+        MediaMetadata.METADATA_KEY_ARTIST,
+        MediaMetadata.METADATA_KEY_ALBUM_ARTIST,
+        MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,
+      )
+      val (art, tint) = coverOf(metadata)
+      return mapOf("title" to title, "artist" to (artist ?: ""), "art" to art, "tint" to tint)
+    }
+    return null
+  }
+
+  private fun MediaMetadata.firstText(vararg keys: String): String? =
+    keys.firstNotNullOfOrNull { key -> getText(key)?.toString()?.takeIf { it.isNotBlank() } }
+
+  /**
+   * The song's cover as a file the app can show, with its tint; both empty
+   * without one. The file is only written when the picture changes, under a new
+   * name so that the old picture is not shown from a cache.
+   */
+  private fun coverOf(metadata: MediaMetadata): Pair<String, String> {
+    val none = "" to ""
+    val context = context ?: return none
+    return try {
+      val picture = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+        ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        ?: return none
+      if (cover?.sameAs(picture) == true && File(Uri.parse(coverUri).path ?: "").exists()) {
+        return coverUri to coverTint
+      }
+
+      val scale = minOf(1f, COVER_PIXELS.toFloat() / maxOf(picture.width, picture.height))
+      val small = Bitmap.createScaledBitmap(
+        picture,
+        maxOf(1, (picture.width * scale).toInt()),
+        maxOf(1, (picture.height * scale).toInt()),
+        true,
+      )
+      val folder = File(context.cacheDir, "wheely-covers").apply { mkdirs() }
+      val file = File(folder, "${System.currentTimeMillis()}.jpg")
+      file.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+      // The one before may still be on screen; anything older can go.
+      folder.listFiles()?.sortedByDescending { it.name }?.drop(2)?.forEach { it.delete() }
+      coverTint = tintOf(small)
+      coverUri = Uri.fromFile(file).toString()
+      cover = picture
+      coverUri to coverTint
+    } catch (e: Exception) {
+      // No cover is better than no song name.
+      none
+    }
+  }
+
+  /** The cover's average colour, darkened. */
+  private fun tintOf(picture: Bitmap): String {
+    var red = 0L
+    var green = 0L
+    var blue = 0L
+    var count = 0
+    for (x in 0 until picture.width step maxOf(1, picture.width / 16)) {
+      for (y in 0 until picture.height step maxOf(1, picture.height / 16)) {
+        val pixel = picture.getPixel(x, y)
+        red += Color.red(pixel)
+        green += Color.green(pixel)
+        blue += Color.blue(pixel)
+        count++
+      }
+    }
+    val dim = minOf(1f, TINT_LEVEL.toFloat() * count / maxOf(1L, red, green, blue))
+    fun channel(sum: Long) = (sum * dim / count).toInt().coerceIn(0, 255)
+    return String.format("#%02x%02x%02x", channel(red), channel(green), channel(blue))
+  }
+
+  private fun volume(): Map<String, Int> {
+    val audio = audio ?: return mapOf("level" to 0, "max" to 1)
+    return mapOf(
+      "level" to audio.getStreamVolume(AudioManager.STREAM_MUSIC),
+      "max" to audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+    )
+  }
+
+  /** Sets the media volume and returns what the phone actually took. */
+  private fun setVolume(level: Int): Int {
+    val audio = audio ?: return 0
+    val stream = AudioManager.STREAM_MUSIC
+    val target = level.coerceIn(0, audio.getStreamMaxVolume(stream))
+    try {
+      audio.setStreamVolume(stream, target, 0)
+      // Held below the target: let Android show its loud-headphones warning.
+      if (audio.getStreamVolume(stream) < target) {
+        audio.setStreamVolume(stream, target, AudioManager.FLAG_SHOW_UI)
+      }
+    } catch (e: SecurityException) {
+      // The phone refused; the slider shows where it stayed.
+    }
+    return audio.getStreamVolume(stream)
   }
 
   /** A headset-style button press, taken by whichever app played last. */
