@@ -1,6 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useRouter } from 'expo-router';
-import { Text, View } from 'react-native';
+import { Share, Text, View } from 'react-native';
 import { AppShell } from '../src/components/AppShell';
 import { BackDock } from '../src/components/BackDock';
 import { Focusable } from '../src/components/Focusable';
@@ -12,9 +12,16 @@ import { useFocusScope } from '../src/input/useFocusScope';
 import { BIKE_STATE_TEXT } from '../src/input/bikeButtons';
 import type { ButtonEvent } from '../src/input/types';
 import { useAppStore } from '../src/store/appStore';
+import { useLogStore } from '../src/store/logStore';
 import { radius, spacing, type, useTheme } from '../src/theme/tokens';
 
-const ORDER = ['hid', 'sim', 'last-key', 'test-up', 'test-down', 'test-enter', 'test-back', 'bike-setup', 'go-back'];
+const ORDER = ['hid', 'sim', 'last-key', 'test-up', 'test-down', 'test-enter', 'test-back', 'bike-setup', 'bike-log', 'go-back'];
+
+/** Hands the bike log to whichever app the rider picks; needs a touch. */
+function shareLog() {
+  const { lines } = useLogStore.getState();
+  void Share.share({ message: lines.join('\n') || 'The bike log is empty.' });
+}
 
 export default function ControllerScreen() {
   const router = useRouter();
@@ -27,6 +34,7 @@ export default function ControllerScreen() {
   const storeLastKey = useAppStore((s) => s.lastKey);
   const bikeState = useAppStore((s) => s.bikeState);
   const bikeSteps = useAppStore((s) => s.bikeSteps);
+  const logLines = useLogStore((s) => s.lines.length);
 
   const focus = useFocusScope({
     id: 'controller',
@@ -42,6 +50,7 @@ export default function ControllerScreen() {
         case 'test-enter': return;
         case 'test-back': return;
         case 'bike-setup': setUpBikeAgain(); return;
+        case 'bike-log': shareLog(); return;
         case 'go-back': router.back(); return;
       }
     },
@@ -141,11 +150,21 @@ export default function ControllerScreen() {
           {bikeSteps.length === 0 ? (
             <Text style={[type.monoSml, { color: colors.onSurface }]}>Starts when the bike connects</Text>
           ) : (
-            bikeSteps.map((step, index) => (
+            bikeSteps.slice(-3).map((step, index) => (
               <Text key={index} style={[type.monoSml, { color: colors.onSurface }]} numberOfLines={3}>{step}</Text>
             ))
           )}
           <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]}>Up 01  Down 02  Enter 04  Back 03</Text>
+        </Focusable>
+
+        <Focusable
+          id="bike-log"
+          focus={focus}
+          onPress={shareLog}
+          accessibilityLabel="Share the bike log"
+          style={{ minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceContainer, borderColor: colors.outlineVariant }}
+        >
+          <Text style={[type.labelLg, { color: colors.onSurface }]}>Share bike log ({logLines} lines)</Text>
         </Focusable>
       </View>
     </AppShell>

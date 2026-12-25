@@ -115,6 +115,14 @@ internal class BikeSetup(
     }
   }
 
+  /** Asks for the buttons back, in case the bike has taken them for its own screen. */
+  fun phoneScreen() {
+    // Setup asks by itself, and only one Bluetooth operation can be under way.
+    if (cancelled || running || operation != null) return
+    val control = characteristic(DATA_SERVICE, DATA_CONTROL) ?: return
+    write(control, bytes(0x0A, requestId++ and 0xFF), false) {}
+  }
+
   private fun fail(reason: String, retry: Boolean = true) {
     running = false
     log("Failed: $reason")

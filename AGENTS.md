@@ -11,7 +11,9 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - Ask me followup questions if something requires clarity
 
 ## Where things stand
-- Latest: **Preview 12** (0.12.0, EAS `04cc9cac-1388-44b4-9fc7-a8c49b3da8eb`). Passed: BIKE SETUP says "Ready: set up by Wheely"; no new pairing needed; new icon (may be replaced with an original one later).
+- Built, not yet reported on: **Preview 13** (0.13.0, EAS `a991e205-d70e-48a3-b531-7d9e7c57821b`): quick reconnect and asking for the phone screen around calls, saved bike log (Controller → Share bike log), curved route line (`smoothRoute.ts`), experimental album art theme (`albumPalette.ts`; native `accent` from the cover).
+  - To test (rider will do the road parts later): buttons during and after calls and screen changes (ask for the shared bike log if they stop or lag), after ignition off/on, roundabout line, album theme readability in daylight.
+- Previous: **Preview 12** (0.12.0, EAS `04cc9cac-1388-44b4-9fc7-a8c49b3da8eb`). Passed: BIKE SETUP says "Ready: set up by Wheely"; no new pairing needed; new icon (may be replaced with an original one later).
 - Passed on Preview 11: lower rider arrow and flatter tilt; button pairing and use without RoadSync, including after ignition off/on.
 - Passed (trip tests): new trip after exiting starts from here; FOLLOW highlighted when off route; IGNORE then START works; START after leaving the shown route gets a new route. "Call from <name>" is heard, and music stops and resumes around it.
 - **Open (rider):** about 2% of the time buttons stop or lag, even with setup Ready: during a call, after a call, or while changing screens; repeated presses bring them back. Route line is jagged on roundabouts.
@@ -22,7 +24,7 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - App icon: `assets/icon.png` and `assets/adaptive-icon.png`, cut from the rider's `assets/logo/logo wheely 1.png` (emblem within 300 px of centre).
 
 ## Next
-1. **Preview 13:** button reliability (reconnect at once, ask for the phone screen back after calls, timestamped saved log of link changes and presses, including ignored ones); curve the route line while keeping real turns sharp; "Experimental" setting that themes the whole app from the album cover (map keeps its colours, highlight and call colours stay, normal theme without a cover, warn that visibility may suffer).
+1. **Preview 13** (built): get the rider's test results; fix what the bike log shows.
 2. **Preview 14** (screen on): spoken turn directions from Google's route instructions, and a setting that speaks the highlighted button. Use the phone's text-to-speech (`expo-speech`, as "Call from" does; same volume). No Navigation SDK.
 3. **Preview 15:** screen timeout setting (never / only when no trip / also during a trip), and use with the screen off or locked while Wheely is the open app (foreground service; React Native timers stop when the activity pauses).
 - Later: bike buttons controlling Wheely while another app is on screen.
@@ -48,6 +50,7 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
   - The bike holds one app's key and loses it on a fresh pairing: to move between RoadSync and Wheely, forget `HONDA BTU` and pair again. With another app's key, assignments still run but the check is skipped.
   - Registrations reset at ignition-on. Never write the DFU, colour or screen commands (the PCX project broke mode switching with a screen test).
   - Controller screen → BIKE SETUP shows the last steps; Enter runs it again.
+  - Bike log (`src/store/logStore.ts`, last 500 lines, saved): link changes and drop status, setup steps, presses with Bluetooth-to-app delay and what became of each, calls, app front/back.
 
 ## Screens
 Routes: `/`, `/navigation`, `/more`, `/contacts`, `/settings`, `/controller`.

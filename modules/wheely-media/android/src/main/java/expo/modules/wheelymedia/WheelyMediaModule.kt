@@ -59,6 +59,7 @@ class WheelyMediaModule : Module() {
   private var cover: Bitmap? = null
   private var coverUri = ""
   private var coverTint = ""
+  private var coverAccent = ""
 
   private val context: Context?
     get() = appContext.reactContext
@@ -205,7 +206,8 @@ class WheelyMediaModule : Module() {
         MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,
       )
       val (art, tint) = coverOf(metadata)
-      return mapOf("title" to title, "artist" to (artist ?: ""), "art" to art, "tint" to tint)
+      val accent = if (art.isEmpty()) "" else coverAccent
+      return mapOf("title" to title, "artist" to (artist ?: ""), "art" to art, "tint" to tint, "accent" to accent)
     }
     return null
   }
@@ -243,6 +245,7 @@ class WheelyMediaModule : Module() {
       // The one before may still be on screen; anything older can go.
       folder.listFiles()?.sortedByDescending { it.name }?.drop(2)?.forEach { it.delete() }
       coverTint = tintOf(small)
+      coverAccent = accentOf(small)
       coverUri = Uri.fromFile(file).toString()
       cover = picture
       coverUri to coverTint
@@ -250,6 +253,35 @@ class WheelyMediaModule : Module() {
       // No cover is better than no song name.
       none
     }
+  }
+
+  /**
+   * The cover's most prominent colour, ignoring black, white and grey; empty if
+   * there is hardly any. Colours the experimental album theme.
+   */
+  private fun accentOf(picture: Bitmap): String {
+    val weights = FloatArray(12)
+    val sums = Array(12) { LongArray(4) }
+    val hsv = FloatArray(3)
+    var samples = 0
+    for (x in 0 until picture.width step maxOf(1, picture.width / 32)) {
+      for (y in 0 until picture.height step maxOf(1, picture.height / 32)) {
+        val pixel = picture.getPixel(x, y)
+        samples++
+        Color.colorToHSV(pixel, hsv)
+        if (hsv[1] < 0.25f || hsv[2] < 0.2f) continue
+        val bucket = (hsv[0] / 30f).toInt() % 12
+        weights[bucket] += hsv[1] * hsv[2]
+        sums[bucket][0] += Color.red(pixel).toLong()
+        sums[bucket][1] += Color.green(pixel).toLong()
+        sums[bucket][2] += Color.blue(pixel).toLong()
+        sums[bucket][3]++
+      }
+    }
+    val best = weights.indices.maxByOrNull { weights[it] } ?: return ""
+    val (red, green, blue, count) = sums[best]
+    if (count == 0L || count * 50 < samples) return ""
+    return String.format("#%02x%02x%02x", red / count, green / count, blue / count)
   }
 
   /** The cover's average colour, darkened. */

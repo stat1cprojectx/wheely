@@ -13,7 +13,7 @@ import { openMusicPicker, openSongAccessSettings, useMediaStore } from '../src/s
 import { useAppStore } from '../src/store/appStore';
 import { radius, spacing, type, useTheme } from '../src/theme/tokens';
 
-const ORDER = ['theme', 'units', 'reroute', 'music', 'song-names', 'song-help', 'sounds', 'controller', 'go-back'];
+const ORDER = ['theme', 'units', 'reroute', 'music', 'song-names', 'song-help', 'sounds', 'controller', 'album-theme', 'go-back'];
 /** Rows keep this height and the list scrolls. */
 const ROW_HEIGHT = 92;
 
@@ -30,6 +30,8 @@ export default function SettingsScreen() {
   const musicApp = useAppStore((s) => s.musicApp);
   const buttonSounds = useAppStore((s) => s.buttonSounds);
   const toggleButtonSounds = useAppStore((s) => s.toggleButtonSounds);
+  const albumTheme = useAppStore((s) => s.albumTheme);
+  const toggleAlbumTheme = useAppStore((s) => s.toggleAlbumTheme);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const rowTops = useRef(new Map<string, number>());
   const songAccess = useMediaStore((s) => s.songAccess);
@@ -51,6 +53,7 @@ export default function SettingsScreen() {
         case 'song-help': void Linking.openSettings(); return;
         case 'sounds': toggleButtonSounds(); return;
         case 'controller': router.push('/controller'); return;
+        case 'album-theme': toggleAlbumTheme(); return;
         case 'go-back': router.back(); return;
       }
     },
@@ -211,6 +214,19 @@ export default function SettingsScreen() {
             subtitle={!hidEnabled ? 'Controls off' : bikeState ? BIKE_STATE_TEXT[bikeState] : 'Bike buttons and remotes'}
             right={<MaterialIcons name="chevron-right" size={38} color={colors.onSurfaceVariant} />}
             onPress={() => router.push('/controller')}
+          />,
+        )}
+        <Text style={[type.labelSm, { color: colors.onSurfaceVariant, paddingTop: spacing.sm }]}>EXPERIMENTAL • MAY REDUCE VISIBILITY</Text>
+        {slot('album-theme',
+          <SettingsRow
+            id="album-theme"
+            focus={focus}
+            icon="palette"
+            iconColor={colors.primary}
+            title="Album art theme"
+            subtitle={songAccess === false ? 'Needs Song names on' : 'App colours follow the song'}
+            right={<TogglePill on={albumTheme} />}
+            onPress={toggleAlbumTheme}
           />,
         )}
         </ScrollView>

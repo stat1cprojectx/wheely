@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useAppStore } from '../store/appStore';
+import { albumColors } from './albumPalette';
 
 export const FONTS = {
   display: 'Lexend_700Bold',
@@ -155,16 +156,17 @@ export const type = {
 
 export function useTheme() {
   const mode = useAppStore((s) => s.theme);
+  const accent = useAppStore((s) => (s.albumTheme ? s.albumAccent : null));
   return useMemo(
     () => ({
       mode,
-      colors: mode === 'dark' ? dark : light,
+      colors: { ...(mode === 'dark' ? dark : light), ...(accent ? albumColors(accent, mode) : null) },
       map: mode === 'dark' ? mapDark : mapLight,
       spacing,
       radius,
       type,
     }),
-    [mode],
+    [mode, accent],
   );
 }
 

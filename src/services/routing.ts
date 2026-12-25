@@ -1,5 +1,6 @@
 import { GOOGLE_MAPS_KEY, hasGoogleKey } from '../config/maps';
 import type { LatLng } from './location';
+import { smoothRoute } from './smoothRoute';
 
 export type PlaceResult = {
   id: string;
@@ -750,7 +751,7 @@ async function fetchGoogleRoute(
 
       const plans = (data.routes ?? []).flatMap((route): RoutePlan[] => {
         const encoded = route.polyline?.encodedPolyline;
-        const coordinates = encoded ? decodePolyline(encoded) : [];
+        const coordinates = encoded ? smoothRoute(decodePolyline(encoded)) : [];
         const durationSeconds = Number.parseFloat(route.duration ?? '');
         const totalMeters = route.distanceMeters;
         if (coordinates.length < 2 || !Number.isFinite(durationSeconds) || !totalMeters) return [];
@@ -837,7 +838,9 @@ async function fetchOsrmRoute(
   if (data.code !== 'Ok' || !data.routes?.length) throw new Error('No route found.');
 
   const plans = data.routes.map((route) => {
-    const coordinates = route.geometry.coordinates.map(([longitude, latitude]) => ({ latitude, longitude }));
+    const coordinates = smoothRoute(
+      route.geometry.coordinates.map(([longitude, latitude]) => ({ latitude, longitude })),
+    );
     const steps = route.legs.flatMap((leg) =>
       leg.steps.map((step) => ({
         instruction: formatInstruction(step.maneuver.type, step.maneuver.modifier, step.name),

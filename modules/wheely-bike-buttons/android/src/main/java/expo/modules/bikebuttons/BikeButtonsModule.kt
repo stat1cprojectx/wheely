@@ -19,6 +19,8 @@ import java.util.UUID
 
 private const val NAME_PREFIX = "HONDA BTU"
 private const val RETRY_MS = 8000L
+/** A link that just dropped is tried again at once, then less eagerly. */
+private val QUICK_RETRY_MS = longArrayOf(500L, 1500L, 3000L)
 private const val SCAN_MS = 6000L
 private const val BOND_POLL_MS = 500L
 /** Android may take a moment to show that pairing has begun. */
@@ -40,6 +42,7 @@ class BikeButtonsModule : Module() {
   private var scan: ScanCallback? = null
   private var setup: BikeSetup? = null
   private var discovering = false
+  private var drops = 0
 
   private val manager: BluetoothManager?
     get() = appContext.reactContext?.getSystemService(BluetoothManager::class.java)
@@ -53,7 +56,7 @@ class BikeButtonsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("WheelyBikeButtons")
 
-    Events("onButton", "onState", "onSetup")
+    Events("onButton", "onState", "onSetup", "onLog")
 
     Function("start") {
       handler.post {
@@ -67,6 +70,11 @@ class BikeButtonsModule : Module() {
 
     Function("setUp") {
       handler.post { setup?.start() }
+      Unit
+    }
+
+    Function("phoneScreen") {
+      handler.post { setup?.phoneScreen() }
       Unit
     }
 
@@ -106,7 +114,8 @@ class BikeButtonsModule : Module() {
     if (!running) return
     state(reason)
     handler.removeCallbacks(retry)
-    handler.postDelayed(retry, RETRY_MS)
+    val quick = if (reason == "disconnected") QUICK_RETRY_MS.getOrNull(drops++) else null
+    handler.postDelayed(retry, quick ?: RETRY_MS)
   }
 
   private fun connect() {
@@ -215,9 +224,9 @@ class BikeButtonsModule : Module() {
     source.discoverServices()
   }
 
-  private fun emit(value: ByteArray) {
+  private fun emit(value: ByteArray, at: Long) {
     val first = value.firstOrNull() ?: return
-    sendEvent("onButton", mapOf("value" to (first.toInt() and 0xFF)))
+    sendEvent("onButton", mapOf("value" to (first.toInt() and 0xFF), "at" to at.toDouble()))
   }
 
   /** Runs a Bluetooth result on the main thread, unless its connection is gone. */
@@ -228,8 +237,9 @@ class BikeButtonsModule : Module() {
   }
 
   private fun received(source: BluetoothGatt, id: UUID, value: ByteArray) {
+    val at = System.currentTimeMillis()
     current(source) {
-      if (id == BUTTONS) emit(value)
+      if (id == BUTTONS) emit(value, at)
       setup?.onNotify(id, value)
     }
   }
@@ -239,6 +249,7 @@ class BikeButtonsModule : Module() {
       if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
         current(source) { whenPaired(source, 0L) }
       } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+        current(source) { sendEvent("onLog", mapOf("text" to "link lost, Bluetooth status $status")) }
         drop(source, "disconnected")
       }
     }
@@ -260,7 +271,10 @@ class BikeButtonsModule : Module() {
           source,
           handler,
           log = { step(it) },
-          listening = { state("listening") },
+          listening = {
+            drops = 0
+            state("listening")
+          },
           refused = { drop(source, "refused") },
         ).also { it.start() }
       }

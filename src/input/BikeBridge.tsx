@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
-import { PermissionsAndroid, Platform, type Permission } from 'react-native';
+import { AppState, PermissionsAndroid, Platform, type Permission } from 'react-native';
 import { getOptionalNativeModule } from '../config/runtime';
 import { useAppStore } from '../store/appStore';
+import { isCallLive, useCallStore } from '../store/callStore';
+import { logEvent } from '../store/logStore';
 import { BIKE_BUTTONS, type BikeState } from './bikeButtons';
 import type { ButtonEvent } from './types';
 
@@ -10,8 +12,11 @@ type NativeBikeButtons = {
   stop: () => void;
   // Missing from builds made before Preview 11.
   setUp?: () => void;
+  // Missing from builds made before Preview 13.
+  phoneScreen?: () => void;
+  addListener(event: 'onLog', listener: (e: { text: string }) => void): { remove: () => void };
   addListener(event: 'onSetup', listener: (e: { step: string }) => void): { remove: () => void };
-  addListener(event: 'onButton', listener: (e: { value: number }) => void): { remove: () => void };
+  addListener(event: 'onButton', listener: (e: { value: number; at?: number }) => void): { remove: () => void };
   addListener(event: 'onState', listener: (e: { state: BikeState }) => void): { remove: () => void };
 };
 
@@ -29,6 +34,12 @@ export function setUpBikeAgain() {
   bikeModule()?.setUp?.();
 }
 
+/** The bike's own events: it now shows the phone screen, or its own. */
+const PHONE_MODE = 0x09;
+const BIKE_MODE = 0x0a;
+/** The bike can change screens a little after a call does. */
+const ASK_AGAIN_MS = 2500;
+
 /** Feeds the handlebar buttons into the controller. Does nothing without the native module. */
 export function BikeBridge({ onButton }: { onButton: (event: ButtonEvent) => void }) {
   const enabled = useAppStore((s) => s.hidEnabled);
@@ -38,15 +49,43 @@ export function BikeBridge({ onButton }: { onButton: (event: ButtonEvent) => voi
     if (!bike || !enabled) return;
     const { setBikeState, setLastKey, addBikeStep } = useAppStore.getState();
     let cancelled = false;
-    const buttons = bike.addListener('onButton', ({ value }) => {
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const askForButtons = () => {
+      logEvent('asking the bike for the phone screen');
+      bike.phoneScreen?.();
+    };
+    const buttons = bike.addListener('onButton', ({ value, at }) => {
       // A press is proof of the link, even if a state report was missed.
       setBikeState('listening');
-      setLastKey(`0x${value.toString(16).padStart(2, '0').toUpperCase()}`);
+      const hex = value.toString(16).padStart(2, '0').toUpperCase();
+      setLastKey(`0x${hex}`);
+      // The wait is how long the press took to get from Bluetooth to the app.
+      const wait = at ? ` (+${Math.max(0, Math.round(Date.now() - at))} ms)` : '';
+      const mode = value === PHONE_MODE ? ' phone screen' : value === BIKE_MODE ? ' bike screen' : '';
+      logEvent(`bike ${hex}${mode}${wait}`);
       const button = BIKE_BUTTONS[value];
       if (button) onButton(button);
+      // Left alone outside a call: the rider may have switched on purpose.
+      if (value === BIKE_MODE && isCallLive(useCallStore.getState().status)) askForButtons();
     });
-    const states = bike.addListener('onState', ({ state }) => setBikeState(state));
-    const steps = bike.addListener('onSetup', ({ step }) => addBikeStep(step));
+    const states = bike.addListener('onState', ({ state }) => {
+      if (state !== useAppStore.getState().bikeState) logEvent(`link: ${state}`);
+      setBikeState(state);
+    });
+    const steps = bike.addListener('onSetup', ({ step }) => {
+      logEvent(`setup: ${step}`);
+      addBikeStep(step);
+    });
+    const notes = bike.addListener('onLog', ({ text }) => logEvent(text));
+    const calls = useCallStore.subscribe((call, previous) => {
+      if (call.status === previous.status) return;
+      logEvent(`call: ${call.status}`);
+      clearTimeout(again);
+      askForButtons();
+      again = setTimeout(askForButtons, ASK_AGAIN_MS);
+    });
+    const front = AppState.addEventListener('change', (state) => logEvent(`app: ${state}`));
+    logEvent('app: bike controls started');
     allowBluetooth()
       .then((allowed) => {
         if (cancelled) return;
@@ -56,10 +95,14 @@ export function BikeBridge({ onButton }: { onButton: (event: ButtonEvent) => voi
       .catch(() => setBikeState('no-permission'));
     return () => {
       cancelled = true;
+      clearTimeout(again);
+      calls();
+      front.remove();
       bike.stop();
       buttons.remove();
       states.remove();
       steps.remove();
+      notes.remove();
       setBikeState(null);
     };
   }, [enabled, onButton]);

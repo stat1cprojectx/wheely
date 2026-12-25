@@ -27,6 +27,11 @@ type AppState = {
   musicApp: { id: string; label: string } | null;
   setMusicApp: (app: { id: string; label: string }) => void;
   buttonSounds: boolean;
+  /** Experimental: colour the app from the song's cover. */
+  albumTheme: boolean;
+  toggleAlbumTheme: () => void;
+  /** The current cover's main colour. Not saved. */
+  albumAccent: string | null;
   toggleButtonSounds: () => void;
   /** Shared by the home and navigation media cards; not saved. */
   mediaPlaying: boolean;
@@ -97,6 +102,9 @@ export const useAppStore = create<AppState>()(
       musicApp: null,
       setMusicApp: (musicApp) => set({ musicApp }),
       buttonSounds: true,
+      albumTheme: false,
+      toggleAlbumTheme: () => set((s) => ({ albumTheme: !s.albumTheme })),
+      albumAccent: null,
       toggleButtonSounds: () => set((s) => ({ buttonSounds: !s.buttonSounds })),
       mediaStarted: false,
       addFavourite: ({ name, number }) =>
@@ -147,6 +155,7 @@ export const useAppStore = create<AppState>()(
         lastContact: s.lastContact,
         musicApp: s.musicApp,
         buttonSounds: s.buttonSounds,
+        albumTheme: s.albumTheme,
       }),
     },
   ),

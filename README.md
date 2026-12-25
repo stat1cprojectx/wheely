@@ -2,14 +2,15 @@
 
 A dashboard for a portrait-mounted phone on a motorcycle: navigation, calls and music, all usable with the handlebar buttons (**Up, Down, Enter, Back**). Touch works too. Android only; built with Expo Router and React Native.
 
-Current version: **0.12.0 (Preview 12)**, a prototype road-tested on a Honda H'ness and a Nothing Phone 2.
+Current version: **0.13.0 (Preview 13)**, a prototype road-tested on a Honda H'ness and a Nothing Phone 2.
 
 ## What it does
 
 - **Navigation:** search (typed or by voice), Home and Work, pick on map, route preview, turn-by-turn with matching turn icons, speed-based zoom, auto reroute, pause and resume.
 - **Calls:** call favourites and contacts, answer, decline and hang up from the bike. Back never ends a call.
 - **Music:** play, pause, next and previous for whatever the phone is playing. Play from silence starts your preferred music app. The music card shows the song and artist over the album cover, and More has a media volume slider.
-- **Dashboard basics:** click sounds for button presses, screen stays on, dark and light themes.
+- **Dashboard basics:** click sounds for button presses, screen stays on, dark and light themes, and an experimental theme coloured from the album cover.
+- **Bike log:** Settings → Controller → Share bike log records link drops and button presses, for tracing missed or slow presses.
 
 | Route | Screen |
 | --- | --- |
@@ -89,6 +90,5 @@ Google maps, search and two-wheeler routes are used when the key is set. Without
 
 - Spoken turn directions (the speaker button is a toggle only).
 - Spoken button names, screen timeout choices and use with the screen off.
-- Smoother route lines on roundabouts and an album art theme.
 
 A Play Store release also needs a call log permission declaration; see "Before any public release" in `AGENTS.md`.

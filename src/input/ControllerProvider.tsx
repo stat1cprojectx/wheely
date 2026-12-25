@@ -13,6 +13,7 @@ import React, {
 import { isExpoGo as detectExpoGo } from '../config/runtime';
 import { slideLocked } from '../navigation/transitions';
 import { playClick } from '../services/media';
+import { logEvent } from '../store/logStore';
 import { callInputBlocked, isCallLive, releaseRinging, useCallStore, type CallFocus } from '../store/callStore';
 import { BikeBridge } from './BikeBridge';
 import type { ButtonEvent, ScopeRef } from './types';
@@ -94,7 +95,11 @@ export function ControllerProvider({ children }: { children: ReactNode }) {
     )[0];
     const call = useCallStore.getState();
     const onCall = isCallLive(call.status);
-    if (!active && !onCall) return;
+    /** Says in the bike log what became of a press. */
+    const note = (outcome: string) => {
+      if (source === 'hid') logEvent(`press ${event} ${outcome}`);
+    };
+    if (!active && !onCall) return note('ignored: no screen listening');
 
     const config = active?.ref.current;
     setLastEvent(event);
@@ -109,11 +114,12 @@ export function ControllerProvider({ children }: { children: ReactNode }) {
     }
 
     // A double press must not answer then hang up, or hang up then act on the screen.
-    if (callInputBlocked()) return;
+    if (callInputBlocked()) return note('ignored: call card just changed');
     // The call buttons are handled here, so they behave the same on every screen.
     const onCallButton = onCall && call.focus !== null;
     // Mid-slide, only presses on a call button get through.
-    if (slideLocked() && (event === 'back' || !onCallButton)) return;
+    if (slideLocked() && (event === 'back' || !onCallButton)) return note('ignored: screen sliding');
+    note(`on ${config?.id ?? 'call card'}`);
 
     // Silent over a caller's voice, and only for presses that are acted on.
     if (!onCall) playClick(event);

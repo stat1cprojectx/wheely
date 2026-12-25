@@ -8,7 +8,8 @@ import { isCallLive, useCallStore } from '../store/callStore';
 
 export type MusicApp = { id: string; label: string };
 /** `art` is the cover's file and `tint` its darkened colour; empty without a cover. */
-export type Track = { title: string; artist: string; art: string; tint: string };
+// `accent` is missing from builds made before Preview 13.
+export type Track = { title: string; artist: string; art: string; tint: string; accent?: string };
 type Volume = { level: number; max: number };
 
 type NativeMedia = {
@@ -87,6 +88,7 @@ function syncTrack(media: NativeMedia) {
     track?.art === last.track?.art;
   if (same) return;
   useMediaStore.setState({ songAccess, track });
+  useAppStore.setState({ albumAccent: track?.accent || null });
 }
 
 export function openSongAccessSettings() {
