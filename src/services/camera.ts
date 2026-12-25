@@ -53,17 +53,39 @@ export function angleFromNorth(heading: number) {
   return ((heading % 360) + 540) % 360 - 180;
 }
 
-export function adaptiveNavCamera(speedMps: number, previousZoom?: number) {
+/** How far below the camera's centre the rider sits, as a share of the map's visible height. */
+const RIDER_DROP = 0.28;
+/** While moving the rider sits this much higher than when stopped, in dp. */
+const MOVING_LIFT = 20;
+/** [km/h to switch on, km/h to switch off]; the gap stops flickering at the limit. */
+const MOVING_KMH = [5, 3] as const;
+const FAST_KMH = [60, 57] as const;
+/** Nearly top-down, leaning a little further at speed. Degrees. */
+export const NAV_PITCH = 20;
+const FAST_PITCH = 30;
+
+export type NavCamera = {
+  zoom: number;
+  lookAheadMeters: number;
+  pitch: number;
+  moving: boolean;
+};
+
+export function adaptiveNavCamera(speedMps: number, visibleHeight: number, previous?: NavCamera): NavCamera {
   const kmh = Math.max(0, Number.isFinite(speedMps) ? speedMps * 3.6 : 0);
   const target = Math.round(interpolate(SPEED_ZOOMS, kmh) * 4) / 4;
   // A quarter step is needed to move, so a steady speed does not make it hunt.
-  const zoom = previousZoom != null && Math.abs(target - previousZoom) < 0.25 ? previousZoom : target;
+  const zoom = previous && Math.abs(target - previous.zoom) < 0.25 ? previous.zoom : target;
+  const moving = kmh > MOVING_KMH[previous?.moving ? 1 : 0];
+  const pitch = kmh > FAST_KMH[previous?.pitch === FAST_PITCH ? 1 : 0] ? FAST_PITCH : NAV_PITCH;
 
-  // Keep the rider about the same distance below the centre on screen at any zoom.
+  // Keep the rider at the same place low on the screen at any zoom, so most of
+  // the map shows the road ahead.
   const metersPerDp = 152500 / 2 ** zoom;
-  const lookAheadMeters = Math.round(Math.min(160, Math.max(12, 100 * metersPerDp)));
+  const dropDp = Math.min(200, Math.max(90, visibleHeight * RIDER_DROP)) - (moving ? MOVING_LIFT : 0);
+  const lookAheadMeters = Math.round(dropDp * metersPerDp);
 
-  return { zoom, lookAheadMeters };
+  return { zoom, lookAheadMeters, pitch, moving };
 }
 
 /** Geographic accuracy halo radius in meters, clamped for visor legibility. */

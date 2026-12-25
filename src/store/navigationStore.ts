@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { LatLng } from '../services/location';
-import type { PlaceResult, RoutePlan } from '../services/routing';
+import type { RoutePlan } from '../services/routing';
 
 type NavState = {
   current: LatLng | null;

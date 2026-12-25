@@ -110,36 +110,6 @@ export function watchLocation(onLocation: (coord: LatLng) => void, onError?: (er
   };
 }
 
-/** Compass heading is a desk-test fallback when GPS speed/course is unavailable. */
-export function watchHeading(onHeading: (heading: number) => void) {
-  let subscription: Location.LocationSubscription | null = null;
-  let cancelled = false;
-
-  void (async () => {
-    try {
-      const permission = await requestLocationPermission();
-      if (!permission.granted || cancelled) return;
-      subscription = await Location.watchHeadingAsync((heading) => {
-        const value = isMeaningfulHeading(heading.trueHeading)
-          ? heading.trueHeading
-          : heading.magHeading;
-        if (Number.isFinite(value)) onHeading((value + 360) % 360);
-      });
-      if (cancelled) {
-        subscription.remove();
-        subscription = null;
-      }
-    } catch {
-      // Optional: heading is best-effort.
-    }
-  })();
-
-  return () => {
-    cancelled = true;
-    subscription?.remove();
-  };
-}
-
 export function toLatLng(position: Location.LocationObject): LatLng {
   return {
     latitude: position.coords.latitude,

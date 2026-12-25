@@ -11,7 +11,6 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.content.Context
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import expo.modules.kotlin.modules.Module
@@ -21,16 +20,17 @@ import java.util.UUID
 private const val NAME_PREFIX = "HONDA BTU"
 private const val RETRY_MS = 8000L
 private const val SCAN_MS = 6000L
-
-private val DATA_SERVICE = UUID.fromString("8536E103-6771-4D4B-9702-287CB5E1340F")
-private val BUTTONS = UUID.fromString("6C060578-D1D9-460A-B86F-EB97F01B2227")
-private val NOTIFY_CONFIG = UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")
+private const val BOND_POLL_MS = 500L
+/** Android may take a moment to show that pairing has begun. */
+private const val BOND_START_MS = 3000L
+private const val BOND_LIMIT_MS = 30000L
+private const val LARGEST_MTU = 517
 
 /**
- * Listens to the handlebar buttons of a Honda Bluetooth unit. It only turns on
- * notifications for the button characteristic and never writes anything else to
- * the bike. The buttons must already be set up (RoadSync does that after each
- * ignition-on). Permissions are requested from JS before start().
+ * Connects to a Honda Bluetooth unit, pairs with it if needed, has BikeSetup set
+ * its handlebar buttons up, and passes the presses on. All of that happens again
+ * whenever the bike comes back after ignition-off. Permissions are requested from
+ * JS before start().
  */
 @SuppressLint("MissingPermission")
 class BikeButtonsModule : Module() {
@@ -38,6 +38,8 @@ class BikeButtonsModule : Module() {
   private var running = false
   private var gatt: BluetoothGatt? = null
   private var scan: ScanCallback? = null
+  private var setup: BikeSetup? = null
+  private var discovering = false
 
   private val manager: BluetoothManager?
     get() = appContext.reactContext?.getSystemService(BluetoothManager::class.java)
@@ -51,7 +53,7 @@ class BikeButtonsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("WheelyBikeButtons")
 
-    Events("onButton", "onState")
+    Events("onButton", "onState", "onSetup")
 
     Function("start") {
       handler.post {
@@ -60,6 +62,11 @@ class BikeButtonsModule : Module() {
           connect()
         }
       }
+      Unit
+    }
+
+    Function("setUp") {
+      handler.post { setup?.start() }
       Unit
     }
 
@@ -83,6 +90,9 @@ class BikeButtonsModule : Module() {
   }
 
   private fun closeGatt() {
+    setup?.cancel()
+    setup = null
+    discovering = false
     try {
       gatt?.disconnect()
       gatt?.close()
@@ -170,37 +180,125 @@ class BikeButtonsModule : Module() {
     }
   }
 
-  private fun emit(value: ByteArray?) {
-    val first = value?.firstOrNull() ?: return
+  private fun step(value: String) = sendEvent("onSetup", mapOf("step" to value))
+
+  /** Pairs first if the phone has not, then looks for the bike's services. */
+  private fun whenPaired(source: BluetoothGatt, waited: Long) {
+    if (source !== gatt) return
+    try {
+      val bond = source.device.bondState
+      if (bond == BluetoothDevice.BOND_BONDED) {
+        if (!source.requestMtu(LARGEST_MTU)) discover(source)
+        return
+      }
+      if (waited == 0L && bond == BluetoothDevice.BOND_NONE) {
+        step("Pairing: tap Pair if the phone asks")
+        source.device.createBond()
+      }
+      val gaveUp = waited > BOND_LIMIT_MS || (bond == BluetoothDevice.BOND_NONE && waited > BOND_START_MS)
+      if (gaveUp) {
+        step("Failed: pairing did not finish")
+        closeGatt()
+        retryLater("refused")
+        return
+      }
+      handler.postDelayed({ whenPaired(source, waited + BOND_POLL_MS) }, BOND_POLL_MS)
+    } catch (e: SecurityException) {
+      closeGatt()
+      retryLater("no-permission")
+    }
+  }
+
+  private fun discover(source: BluetoothGatt) {
+    if (source !== gatt || discovering) return
+    discovering = true
+    source.discoverServices()
+  }
+
+  private fun emit(value: ByteArray) {
+    val first = value.firstOrNull() ?: return
     sendEvent("onButton", mapOf("value" to (first.toInt() and 0xFF)))
+  }
+
+  /** Runs a Bluetooth result on the main thread, unless its connection is gone. */
+  private fun current(source: BluetoothGatt, action: () -> Unit) {
+    handler.post {
+      if (source === gatt) action()
+    }
+  }
+
+  private fun received(source: BluetoothGatt, id: UUID, value: ByteArray) {
+    current(source) {
+      if (id == BUTTONS) emit(value)
+      setup?.onNotify(id, value)
+    }
   }
 
   private val gattCallback = object : BluetoothGattCallback() {
     override fun onConnectionStateChange(source: BluetoothGatt, status: Int, newState: Int) {
       if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
-        source.discoverServices()
+        current(source) { whenPaired(source, 0L) }
       } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
         drop(source, "disconnected")
       }
     }
 
+    override fun onMtuChanged(source: BluetoothGatt, mtu: Int, status: Int) {
+      current(source) { discover(source) }
+    }
+
     override fun onServicesDiscovered(source: BluetoothGatt, status: Int) {
-      val buttons = source.getService(DATA_SERVICE)?.getCharacteristic(BUTTONS)
-      val config = buttons?.getDescriptor(NOTIFY_CONFIG)
-      if (buttons == null || config == null) return drop(source, "unsupported")
-      source.setCharacteristicNotification(buttons, true)
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        source.writeDescriptor(config, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-      } else {
-        @Suppress("DEPRECATION")
-        config.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-        @Suppress("DEPRECATION")
-        source.writeDescriptor(config)
+      current(source) {
+        val context = appContext.reactContext ?: return@current
+        if (setup != null) return@current
+        if (source.getService(DATA_SERVICE) == null) {
+          drop(source, "unsupported")
+          return@current
+        }
+        setup = BikeSetup(
+          context,
+          source,
+          handler,
+          log = { step(it) },
+          listening = { state("listening") },
+          refused = { drop(source, "refused") },
+        ).also { it.start() }
       }
     }
 
     override fun onDescriptorWrite(source: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
-      if (status == BluetoothGatt.GATT_SUCCESS) state("listening") else drop(source, "refused")
+      val id = descriptor.characteristic.uuid
+      current(source) { setup?.onWritten(id, status == BluetoothGatt.GATT_SUCCESS) }
+    }
+
+    override fun onCharacteristicWrite(
+      source: BluetoothGatt,
+      characteristic: BluetoothGattCharacteristic,
+      status: Int,
+    ) {
+      current(source) { setup?.onWritten(characteristic.uuid, status == BluetoothGatt.GATT_SUCCESS) }
+    }
+
+    // Android 13 and later.
+    override fun onCharacteristicRead(
+      source: BluetoothGatt,
+      characteristic: BluetoothGattCharacteristic,
+      value: ByteArray,
+      status: Int,
+    ) {
+      val copy = value.copyOf()
+      current(source) { setup?.onRead(characteristic.uuid, status == BluetoothGatt.GATT_SUCCESS, copy) }
+    }
+
+    @Deprecated("Android 12 and earlier")
+    override fun onCharacteristicRead(
+      source: BluetoothGatt,
+      characteristic: BluetoothGattCharacteristic,
+      status: Int,
+    ) {
+      @Suppress("DEPRECATION")
+      val copy = characteristic.value?.copyOf()
+      current(source) { setup?.onRead(characteristic.uuid, status == BluetoothGatt.GATT_SUCCESS, copy) }
     }
 
     // Android 13 and later.
@@ -209,13 +307,14 @@ class BikeButtonsModule : Module() {
       characteristic: BluetoothGattCharacteristic,
       value: ByteArray,
     ) {
-      if (characteristic.uuid == BUTTONS) emit(value)
+      received(source, characteristic.uuid, value.copyOf())
     }
 
     @Deprecated("Android 12 and earlier")
     override fun onCharacteristicChanged(source: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
       @Suppress("DEPRECATION")
-      if (characteristic.uuid == BUTTONS) emit(characteristic.value)
+      val copy = characteristic.value?.copyOf() ?: return
+      received(source, characteristic.uuid, copy)
     }
   }
 }

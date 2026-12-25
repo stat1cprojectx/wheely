@@ -2,7 +2,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import MapView, { Circle, Marker, Polyline, UrlTile, type Region } from 'react-native-maps';
-import { accuracyHaloRadius, angleFromNorth } from '../services/camera';
+import { NAV_PITCH, accuracyHaloRadius, angleFromNorth } from '../services/camera';
 import type { LatLng } from '../services/location';
 import { offsetCoordinate } from '../services/routing';
 import { useTheme, logoLift } from '../theme/tokens';
@@ -25,6 +25,8 @@ type Props = {
   recenterToken?: number;
   zoom?: number;
   lookAheadMeters?: number;
+  /** Camera tilt while following, in degrees. */
+  pitch?: number;
   allowRotation?: boolean;
   northLocked?: boolean;
   snapped?: boolean;
@@ -43,7 +45,6 @@ const DEFAULT_REGION: Region = {
 };
 
 const LOOK_AHEAD_METERS = 55;
-const NAV_PITCH = 52;
 const NAV_ZOOM = 18;
 const IDLE_ZOOM = 18;
 const IDLE_DELTA = 0.012;
@@ -67,6 +68,7 @@ export function RealMap({
   recenterToken = 0,
   zoom = NAV_ZOOM,
   lookAheadMeters = LOOK_AHEAD_METERS,
+  pitch = NAV_PITCH,
   allowRotation = false,
   northLocked = false,
   snapped = false,
@@ -122,10 +124,10 @@ export function RealMap({
     const bearing = normalizeBearing(heading ?? current.heading ?? 0);
     const center = offsetCoordinate(current, bearing, lookAheadMeters);
     mapRef.current?.animateCamera(
-      { center, heading: bearing, pitch: NAV_PITCH, zoom },
+      { center, heading: bearing, pitch, zoom },
       { duration: cameraDuration },
     );
-  }, [cameraDuration, current, follow, heading, lookAheadMeters, mode, recenterToken, zoom]);
+  }, [cameraDuration, current, follow, heading, lookAheadMeters, mode, pitch, recenterToken, zoom]);
 
   const initial = current
     ? { latitude: current.latitude, longitude: current.longitude, latitudeDelta: IDLE_DELTA, longitudeDelta: IDLE_DELTA }

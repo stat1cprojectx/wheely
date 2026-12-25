@@ -20,6 +20,7 @@ type Props = {
   recenterToken?: number;
   zoom?: number;
   lookAheadMeters?: number;
+  pitch?: number;
   allowRotation?: boolean;
   northLocked?: boolean;
   snapped?: boolean;
@@ -62,6 +63,7 @@ export function MapSurface({
   recenterToken,
   zoom,
   lookAheadMeters,
+  pitch,
   allowRotation,
   northLocked,
   snapped,
@@ -88,6 +90,7 @@ export function MapSurface({
     recenterToken,
     zoom,
     lookAheadMeters,
+    pitch,
     allowRotation,
     northLocked,
     snapped,

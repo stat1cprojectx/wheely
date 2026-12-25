@@ -2,10 +2,11 @@
   "expo": {
     "name": "Wheely",
     "slug": "wheely",
-    "version": "0.10.0",
+    "version": "0.12.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "scheme": "wheely",
+    "icon": "./assets/icon.png",
     "plugins": [
       "expo-router",
       "expo-location",
@@ -33,6 +34,10 @@
     },
     "android": {
       "package": "com.wheely.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#101825"
+      },
       "permissions": [
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION",

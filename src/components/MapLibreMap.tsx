@@ -11,7 +11,7 @@ import {
 } from '@maplibre/maplibre-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { accuracyHaloRadius, angleFromNorth } from '../services/camera';
+import { NAV_PITCH, accuracyHaloRadius, angleFromNorth } from '../services/camera';
 import type { LatLng } from '../services/location';
 import { offsetCoordinate } from '../services/routing';
 import { useTheme, logoLift } from '../theme/tokens';
@@ -34,6 +34,8 @@ type Props = {
   recenterToken?: number;
   zoom?: number;
   lookAheadMeters?: number;
+  /** Camera tilt while following, in degrees. */
+  pitch?: number;
   allowRotation?: boolean;
   northLocked?: boolean;
   snapped?: boolean;
@@ -46,7 +48,6 @@ type Props = {
 
 const DEFAULT_CENTER: LngLat = [-122.39, 37.792];
 const LOOK_AHEAD_METERS = 55;
-const NAV_PITCH = 52;
 const NAV_ZOOM = 18;
 const IDLE_ZOOM = 18;
 
@@ -120,6 +121,7 @@ export function MapLibreMap({
   recenterToken = 0,
   zoom = NAV_ZOOM,
   lookAheadMeters = LOOK_AHEAD_METERS,
+  pitch = NAV_PITCH,
   allowRotation = false,
   northLocked = false,
   snapped = false,
@@ -242,11 +244,11 @@ export function MapLibreMap({
       center: [center.longitude, center.latitude],
       zoom,
       bearing,
-      pitch: NAV_PITCH,
+      pitch,
       duration: cameraDuration,
       padding: { top: 0, right: 0, bottom: coveredBottom, left: 0 },
     });
-  }, [cameraDuration, coveredBottom, current, follow, heading, lookAheadMeters, mode, recenterToken, styleLoaded, zoom]);
+  }, [cameraDuration, coveredBottom, current, follow, heading, lookAheadMeters, mode, pitch, recenterToken, styleLoaded, zoom]);
 
   return (
     <View style={StyleSheet.absoluteFill}>

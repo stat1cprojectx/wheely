@@ -6,6 +6,7 @@ import { BackDock } from '../src/components/BackDock';
 import { Focusable } from '../src/components/Focusable';
 import { SettingsRow } from '../src/components/SettingsRow';
 import { TogglePill } from '../src/components/TogglePill';
+import { setUpBikeAgain } from '../src/input/BikeBridge';
 import { useController } from '../src/input/ControllerProvider';
 import { useFocusScope } from '../src/input/useFocusScope';
 import { BIKE_STATE_TEXT } from '../src/input/bikeButtons';
@@ -13,7 +14,7 @@ import type { ButtonEvent } from '../src/input/types';
 import { useAppStore } from '../src/store/appStore';
 import { radius, spacing, type, useTheme } from '../src/theme/tokens';
 
-const ORDER = ['hid', 'sim', 'last-key', 'test-up', 'test-down', 'test-enter', 'test-back', 'go-back'];
+const ORDER = ['hid', 'sim', 'last-key', 'test-up', 'test-down', 'test-enter', 'test-back', 'bike-setup', 'go-back'];
 
 export default function ControllerScreen() {
   const router = useRouter();
@@ -25,6 +26,7 @@ export default function ControllerScreen() {
   const setShowSimulator = useAppStore((s) => s.setShowSimulator);
   const storeLastKey = useAppStore((s) => s.lastKey);
   const bikeState = useAppStore((s) => s.bikeState);
+  const bikeSteps = useAppStore((s) => s.bikeSteps);
 
   const focus = useFocusScope({
     id: 'controller',
@@ -39,6 +41,7 @@ export default function ControllerScreen() {
         case 'test-down': return;
         case 'test-enter': return;
         case 'test-back': return;
+        case 'bike-setup': setUpBikeAgain(); return;
         case 'go-back': router.back(); return;
       }
     },
@@ -127,15 +130,23 @@ export default function ControllerScreen() {
           {testButton('test-back', 'back', 'arrow-back', 'Back')}
         </View>
 
-        <View style={{ borderRadius: radius.lg, borderWidth: 1, borderColor: colors.outlineVariant, backgroundColor: colors.surfaceContainer, padding: spacing.md }}>
-          <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>KEY MAP</Text>
-          <Text style={[type.monoSml, { color: colors.onSurface, marginTop: spacing.xs }]}>
-            ↑ ArrowUp   ↓ ArrowDown   ↵ Enter   ⌫ Escape
-          </Text>
-          <Text style={[type.monoSml, { color: colors.onSurface, marginTop: spacing.xs }]}>
-            Honda: Up 01   Down 02   Right = Enter 04   Left = Back 03
-          </Text>
-        </View>
+        <Focusable
+          id="bike-setup"
+          focus={focus}
+          onPress={setUpBikeAgain}
+          accessibilityLabel="Bike setup. Run again"
+          style={{ backgroundColor: colors.surfaceContainer, borderColor: colors.outlineVariant, padding: spacing.md, gap: spacing.xs }}
+        >
+          <Text style={[type.labelSm, { color: colors.onSurfaceVariant }]}>BIKE SETUP • ENTER TO RUN AGAIN</Text>
+          {bikeSteps.length === 0 ? (
+            <Text style={[type.monoSml, { color: colors.onSurface }]}>Starts when the bike connects</Text>
+          ) : (
+            bikeSteps.map((step, index) => (
+              <Text key={index} style={[type.monoSml, { color: colors.onSurface }]} numberOfLines={3}>{step}</Text>
+            ))
+          )}
+          <Text style={[type.monoSml, { color: colors.onSurfaceVariant }]}>Up 01  Down 02  Enter 04  Back 03</Text>
+        </Focusable>
       </View>
     </AppShell>
   );

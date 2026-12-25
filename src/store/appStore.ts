@@ -55,6 +55,9 @@ type AppState = {
   /** Connection to the bike's buttons; null when unused. Not saved. */
   bikeState: BikeState | null;
   setBikeState: (state: BikeState | null) => void;
+  /** The latest steps of the bike button setup, newest last. Not saved. */
+  bikeSteps: string[];
+  addBikeStep: (step: string) => void;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
   toggleUnits: () => void;
@@ -86,6 +89,8 @@ export const useAppStore = create<AppState>()(
       lastKey: null,
       textEditing: false,
       bikeState: null,
+      bikeSteps: [],
+      addBikeStep: (step) => set((s) => ({ bikeSteps: [...s.bikeSteps, step].slice(-6) })),
       favourites: [],
       lastContact: null,
       mediaPlaying: false,

@@ -16,7 +16,7 @@ import { NavBanner } from '../src/components/NavBanner';
 import { RoutePreview } from '../src/components/RoutePreview';
 import { SlideSwap } from '../src/components/SlideSwap';
 import { useFocusScope, type FocusApi } from '../src/input/useFocusScope';
-import { adaptiveNavCamera } from '../src/services/camera';
+import { adaptiveNavCamera, type NavCamera } from '../src/services/camera';
 import { closeMusicPicker, skipTrack, togglePlayback } from '../src/services/media';
 import { getCurrentLocation, getFreshLocation, watchLocation, type LatLng } from '../src/services/location';
 import {
@@ -167,7 +167,7 @@ export default function NavigationScreen() {
   const phaseRef = useRef(phase);
   const searchRef = useRef(search);
   const mapPickModeRef = useRef(mapPickMode);
-  const previousZoomRef = useRef<number | undefined>(undefined);
+  const previousCameraRef = useRef<NavCamera | undefined>(undefined);
   const focusRef = useRef<FocusApi | null>(null);
   const reverseAbortRef = useRef<AbortController | null>(null);
   const offRouteSinceRef = useRef<number | null>(null);
@@ -621,10 +621,10 @@ export default function NavigationScreen() {
     setSmoothedSpeed((prev) => (prev == null ? target : prev * 0.7 + target * 0.3));
   }, [current, simulating]);
   const navCamera = useMemo(() => {
-    const next = adaptiveNavCamera(smoothedSpeed ?? 0, previousZoomRef.current);
-    previousZoomRef.current = next.zoom;
+    const next = adaptiveNavCamera(smoothedSpeed ?? 0, windowHeight, previousCameraRef.current);
+    previousCameraRef.current = next;
     return next;
-  }, [smoothedSpeed]);
+  }, [smoothedSpeed, windowHeight]);
 
   const openSearch = useCallback((kind: SearchKind) => {
     if (startAbortRef.current) {
@@ -1160,6 +1160,7 @@ export default function NavigationScreen() {
               recenterToken={recenterToken}
               zoom={navCamera.zoom}
               lookAheadMeters={navCamera.lookAheadMeters}
+              pitch={navCamera.pitch}
               arrivedPin={complete}
               allowRotation={mapPickMode}
               northLocked={mapPickMode && northLocked}

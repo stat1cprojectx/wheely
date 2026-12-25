@@ -2,7 +2,7 @@
 
 A dashboard for a portrait-mounted phone on a motorcycle: navigation, calls and music, all usable with the handlebar buttons (**Up, Down, Enter, Back**). Touch works too. Android only; built with Expo Router and React Native.
 
-Current version: **0.10.0 (Preview 10)**, a prototype road-tested on a Honda H'ness and a Nothing Phone 2.
+Current version: **0.12.0 (Preview 12)**, a prototype road-tested on a Honda H'ness and a Nothing Phone 2.
 
 ## What it does
 
@@ -47,7 +47,7 @@ Before each new preview, raise `version` in `app.json`, `package.json` and `pack
 
 ## First-time setup on the phone
 
-1. **Bike buttons:** run Honda RoadSync once after ignition-on, then force-stop it. The bike forgets the button setup at ignition-off.
+1. **Bike buttons:** pair `HONDA BTU` in Android's Bluetooth settings, then open Wheely; it sets the buttons up itself. If RoadSync was paired before, uninstall or force-stop it, forget `HONDA BTU` and pair again. Settings → Controller → BIKE SETUP should say "Ready".
 2. **Calls:** Call someone? → **Set up bike calls**, then allow phone access and "Display over other apps".
 3. **Music:** the first Play asks which app to use. Change it later in Settings → Music app.
 4. **Song names and covers:** Settings → **Song names**, then turn on notification access for Wheely.
@@ -60,7 +60,7 @@ Before each new preview, raise `version` in `app.json`, `package.json` and `pack
 
 ## Bike buttons
 
-A Honda H'ness sends its buttons over its own Bluetooth service, not as a keyboard. `modules/wheely-bike-buttons` only listens for them.
+A Honda H'ness sends its buttons over its own Bluetooth service, not as a keyboard. `modules/wheely-bike-buttons` pairs, registers with the bike and sets the buttons up after every ignition-on, so Honda RoadSync is not needed. It has only been tried on an H'ness.
 
 | Button | Action |
 | --- | --- |
@@ -88,6 +88,7 @@ Google maps, search and two-wheeler routes are used when the key is set. Without
 ## Not built yet
 
 - Spoken turn directions (the speaker button is a toggle only).
-- Setting up the bike buttons without RoadSync.
+- Spoken button names, screen timeout choices and use with the screen off.
+- Smoother route lines on roundabouts and an album art theme.
 
 A Play Store release also needs a call log permission declaration; see "Before any public release" in `AGENTS.md`.
