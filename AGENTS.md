@@ -11,7 +11,7 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - Ask me followup questions if something requires clarity
 
 ## Where things stand
-**Preview 14 is built** (0.14.0, GitHub Actions run `52133532222`, 27/12; artifact `wheely-preview`). Next: the rider installs it and reports test results.
+**Preview 15 is built** (0.15.0, GitHub Actions run `52139348789`, 27/12; artifact `wheely-preview`; includes the Preview 14 button fix). Next: the rider tests buttons, banner, map icons and tilt.
 - GitHub builds work: `.github/workflows/android-preview.yml` (the rider starts it on GitHub, this Codespace cannot; `eas build --local`, same signing key, `EXPO_TOKEN` repository secret; about 20 min). Use it while the EAS free builds are used up (reset 1 Jan 2027).
 - The old development build (0.5.0) cannot test the fix: it predates Wheely's button setup.
 - Meanwhile on Preview 13, if buttons stop: hold Left (should switch back; not confirmed), else run BIKE SETUP.
