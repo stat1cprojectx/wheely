@@ -11,6 +11,11 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - Ask me followup questions if something requires clarity
 
 ## Where things stand
+**Paused 27/12. To resume:** build Preview 14 (version already 0.14.0; ask first), then get the rider's test results.
+- EAS free Android builds reset 1 Jan 2027. Alternatives offered, not chosen: `eas build --local` on GitHub Actions (same signing key, needs an Expo token secret and a push; untried), or a paid EAS plan.
+- The old development build (0.5.0) cannot test the fix: it predates Wheely's button setup.
+- Meanwhile on Preview 13, if buttons stop: hold Left (should switch back; not confirmed), else run BIKE SETUP.
+
 - Latest build: **Preview 13** (0.13.0, EAS `a991e205-d70e-48a3-b531-7d9e7c57821b`): quick reconnect and asking for the phone screen around calls, saved bike log (Controller → Share bike log), curved route line (`smoothRoute.ts`), album art theme (`albumPalette.ts`; native `accent` from the cover).
   - Passed (closed): buttons after ignition off/on; curved route line; album art theme; Bluetooth mic routing (voice search through the intercom).
   - Failed: buttons stopped 3 times with the link still up (log 27/12: `example screenshots/Logs Notes-27-12-2026.txt`). The bike sent `0A` (its own screen) twice after several voice searches in a row and once in the main menu; the app only asked back during calls. Running BIKE SETUP brought them back.
@@ -18,7 +23,7 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - Previous: **Preview 12** (0.12.0, EAS `04cc9cac-1388-44b4-9fc7-a8c49b3da8eb`). Passed: BIKE SETUP says "Ready: set up by Wheely"; no new pairing needed; new icon (may be replaced with an original one later).
 - Passed on Preview 11: lower rider arrow and flatter tilt; button pairing and use without RoadSync, including after ignition off/on.
 - Passed (trip tests): new trip after exiting starts from here; FOLLOW highlighted when off route; IGNORE then START works; START after leaving the shown route gets a new route. "Call from <name>" is heard, and music stops and resumes around it.
-- Goal: with Previews 13–15 the app is complete enough to share with friends who have the same bike.
+- Goal: make the app complete enough to share with friends who have the same bike.
 - Passed on Preview 8/9: PLAY SONGS on landing; song, artist and cover on landing and map screens; volume slider and Back out of it; Call row in More only during a trip; Play with the music app closed (Spotify flashes up, then Wheely returns); pause/resume/next/previous; music after a call; no click delay; Preview 9 landing layout ("everything looks nice").
 - Passed earlier: calls (incl. during a ride) and headset audio (6); turn icons, screen stays on, low-speed zoom, stop tuning it (4); yellow highlight, smooth arrow, out-and-back route, auto reroute setting, two-wheeler routes (3); 2-press Back, Update Home/Work, map pick, light theme, transitions, map layout, ride bar, media and call cards.
 - Never confirmed on a device: START from a chosen origin, zoom-based route width/border, route notice, BLE HID keyboard remotes.
@@ -39,7 +44,7 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - Dev environment: GitHub Codespace. The rider road-tests the standalone EAS `preview` build (JS bundled; every change needs a new build). `development` + `npx expo start --dev-client --tunnel` is for live fixes; each install replaces the other. Expo Go (`npm run go:tunnel`, after `npx expo login --no-browser`) works for UI only.
 - Build (ask first): bump `version` in `app.json`, `package.json` and `package-lock.json`, `npm run typecheck`, then `npx eas-cli build -p android --profile preview --message "Preview N" --non-interactive --no-wait`. Watch with `eas-cli build:view <id> --json` in a background shell; `build:cancel <id>` stops one. EAS uploads the working tree and auto-increments the Android build number. Builds have taken from a few minutes to over three hours.
 - No Android SDK or Kotlin compiler here: native changes first compile on EAS.
-- Versions: 0.x while testing; 0.4.0–0.12.0 are "Preview 4"–"Preview 12" (11 map camera and button pairing, 12 key check and icon) (5 calls, 7 music and sounds, 8 trip fixes, 9 bigger landing media and Home/Work in search). Settings shows `buildLabel()` from `src/config/buildInfo.ts`.
+- Versions: 0.x while testing; 0.4.0–0.14.0 are "Preview 4"–"Preview 14" (11 map camera and button pairing, 12 key check and icon) (5 calls, 7 music and sounds, 8 trip fixes, 9 bigger landing media and Home/Work in search). Settings shows `buildLabel()` from `src/config/buildInfo.ts`.
 - Keep `enableMinifyInReleaseBuilds: false` (R8 crashed on launch, `WorkDatabase`). `expo-build-properties` in `app.json` also limits builds to `arm64-v8a`.
 - `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set in the Codespace and in the EAS `development` environment (used by both profiles); `app.config.js` puts it in the manifest. It needs Routes API, Places API (New) and Maps SDK for Android.
 - **Play Protect blocks the APK install** ("App blocked to protect your device") because the app declares notification access; the rider gets past it. Expect it on every build; don't uninstall to update (saved places would be lost).
