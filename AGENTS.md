@@ -12,7 +12,7 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 
 ## Where things stand
 **Paused 27/12. To resume:** build Preview 14 (version already 0.14.0; ask first), then get the rider's test results.
-- EAS free Android builds reset 1 Jan 2027. Alternatives offered, not chosen: `eas build --local` on GitHub Actions (same signing key, needs an Expo token secret and a push; untried), or a paid EAS plan.
+- EAS free Android builds reset 1 Jan 2027. Meanwhile trying GitHub Actions: `.github/workflows/android-preview.yml` (run by hand; `eas build --local` with the same signing key; needs the `EXPO_TOKEN` repository secret; APK is the run's `wheely-preview` artifact). Not yet run successfully.
 - The old development build (0.5.0) cannot test the fix: it predates Wheely's button setup.
 - Meanwhile on Preview 13, if buttons stop: hold Left (should switch back; not confirmed), else run BIKE SETUP.
 
