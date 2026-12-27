@@ -11,13 +11,13 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - Ask me followup questions if something requires clarity
 
 ## Where things stand
-- Built, not yet reported on: **Preview 13** (0.13.0, EAS `a991e205-d70e-48a3-b531-7d9e7c57821b`): quick reconnect and asking for the phone screen around calls, saved bike log (Controller → Share bike log), curved route line (`smoothRoute.ts`), experimental album art theme (`albumPalette.ts`; native `accent` from the cover).
-  - To test (rider will do the road parts later): buttons during and after calls and screen changes (ask for the shared bike log if they stop or lag), after ignition off/on, roundabout line.
-  - Passed (closed): album art theme works; Bluetooth mic routing (voice search through the intercom).
+- Latest build: **Preview 13** (0.13.0, EAS `a991e205-d70e-48a3-b531-7d9e7c57821b`): quick reconnect and asking for the phone screen around calls, saved bike log (Controller → Share bike log), curved route line (`smoothRoute.ts`), album art theme (`albumPalette.ts`; native `accent` from the cover).
+  - Passed (closed): buttons after ignition off/on; curved route line; album art theme; Bluetooth mic routing (voice search through the intercom).
+  - Failed: buttons stopped 3 times with the link still up (log 27/12: `example screenshots/Logs Notes-27-12-2026.txt`). The bike sent `0A` (its own screen) twice after several voice searches in a row and once in the main menu; the app only asked back during calls. Running BIKE SETUP brought them back.
+- **Fixed in code, not built:** `src/input/bikeScreen.ts` takes the buttons back on any `0A` (phone screen request, then full setup after 2 s, at most 6 tries a minute). Typecheck passes; not tried on the bike.
 - Previous: **Preview 12** (0.12.0, EAS `04cc9cac-1388-44b4-9fc7-a8c49b3da8eb`). Passed: BIKE SETUP says "Ready: set up by Wheely"; no new pairing needed; new icon (may be replaced with an original one later).
 - Passed on Preview 11: lower rider arrow and flatter tilt; button pairing and use without RoadSync, including after ignition off/on.
 - Passed (trip tests): new trip after exiting starts from here; FOLLOW highlighted when off route; IGNORE then START works; START after leaving the shown route gets a new route. "Call from <name>" is heard, and music stops and resumes around it.
-- **Open (rider):** about 2% of the time buttons stop or lag, even with setup Ready: during a call, after a call, or while changing screens; repeated presses bring them back. Route line is jagged on roundabouts.
 - Goal: with Previews 13–15 the app is complete enough to share with friends who have the same bike.
 - Passed on Preview 8/9: PLAY SONGS on landing; song, artist and cover on landing and map screens; volume slider and Back out of it; Call row in More only during a trip; Play with the music app closed (Spotify flashes up, then Wheely returns); pause/resume/next/previous; music after a call; no click delay; Preview 9 landing layout ("everything looks nice").
 - Passed earlier: calls (incl. during a ride) and headset audio (6); turn icons, screen stays on, low-speed zoom, stop tuning it (4); yellow highlight, smooth arrow, out-and-back route, auto reroute setting, two-wheeler routes (3); 2-press Back, Update Home/Work, map pick, light theme, transitions, map layout, ride bar, media and call cards.
@@ -25,20 +25,14 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - App icon: `assets/icon.png` and `assets/adaptive-icon.png`, cut from the rider's `assets/logo/logo wheely 1.png` (emblem within 300 px of centre).
 
 ## Next
-1. **Preview 13** (built): get the rider's test results (open tests above); fix what the bike log shows. Start Preview 14 only after this.
-   - Optional battery baseline (13 doesn't record it): rider notes battery % at ride start and end, ride length, and whether the phone was charging.
-2. **Preview 14** (screen on): Preview 13 fixes, voice navigation, and battery steps 0 and 1.
-   - Spoken turn directions from Google's route instructions, and a setting that speaks the highlighted button. Use the phone's text-to-speech (`expo-speech`, as "Call from" does; same volume). No Navigation SDK.
-   - Battery step 0: write battery level and phone temperature to the bike log at trip start and end.
-   - Battery step 1 (no visible change):
-     - Route line: moving redraws nearly the whole line ~8×/s (`useSmoothRider` 120 ms → `splitRoute` in `app/navigation.tsx` → Polylines in `GoogleMapView.tsx`). Keep the full route drawn and update only a short piece near the arrow. Test that the grey/blue cut still follows the arrow.
-     - Stop arrow and camera animation while More, search or another screen covers the map.
-     - Less frequent GPS on preview and paused screens; rides and START keep full accuracy.
-3. **Preview 15:** screen timeout setting (never / only when no trip / also during a trip), and use with the screen off or locked while Wheely is the open app (foreground service; React Native timers stop when the activity pauses). Probably the biggest battery saving.
-- After measurements, if worth it: battery step 2, a "Battery saver" setting (arrow at 4 updates/s, no traffic layer, dark map at night). The dark map changes Google's default look; ask the rider first.
-- Leave alone: bike reconnect retry timing (risk to the open button lag) and GPS accuracy during a ride.
-- Unanswered: does the phone charge on the bike, and is the concern drain, heat or both?
-- Later: bike buttons controlling Wheely while another app is on screen.
+1. **Preview 14** (build only when asked): just the button fix above.
+   - Rider's test: 5–6 voice searches in a row, normal menu and map use; if buttons stop, wait 10 s before running setup, then share the bike log (look for `bike screen:` lines).
+2. Spoken turn directions from Google's route instructions, and a setting that speaks the highlighted button (`expo-speech`, as "Call from" does; same volume). No Navigation SDK.
+3. Screen timeout setting, only after trying voice. Until then the screen never times out. Screen-off or locked use would need a foreground service (React Native timers stop when the activity pauses).
+4. Later:
+   - Long press actions: the bike sends Down hold `07`, Left hold `08`, Right hold `0A`. Right hold is currently undone by the `0A` fix (rider never uses it on purpose).
+   - Battery (rider: not a concern now): log battery level and temperature; redraw less of the route line (nearly all of it ~8×/s now, `splitRoute` in `app/navigation.tsx`); stop map animation when covered; less GPS on preview and paused screens.
+   - Bike buttons controlling Wheely while another app is on screen.
 
 ## Build and release
 - Expo SDK 58.1.4, React Native 0.88.2, React 19.3.0, Expo Router, TypeScript; Zustand + AsyncStorage; `react-native-maps` (Google), `@maplibre/maplibre-react-native` (keyless dev build), `react-native-svg`, `@expo/vector-icons`, Google fonts.
@@ -59,7 +53,7 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - Bike buttons (Honda H'ness, `HONDA BTU`, custom BLE GATT, not a keyboard): `modules/wheely-bike-buttons` (EAS builds only). `BikeButtonsModule.kt` connects and pairs; `BikeSetup.kt` sets the buttons up on every connection, so RoadSync is not needed (works on the bike since Preview 11). `src/input/BikeBridge.tsx` + `bikeButtons.ts` map Up `01`, Down `02`, Right `04`=Enter, Left `03`=Back. Down hold `07` mute, Left hold `08` menu, Right hold `0A` bike mode (buttons stop reaching the phone), Left hold there `09` back.
   - Sequence (from the rider's RoadSync log and github.com/gdorgian/ScooterLink `docs/PROTOCOL.md`, a PCX): subscribe buttons, assignment and control characteristics; 10 assignments on `4F5F…` then `03`; bike says `0A`, request the phone screen (`0A id` on `D2E2…`); security `592C…`: status `00` → RSA-1024 registration gives an AES key (saved in app storage), then every connection writes an AES check.
   - The bike holds one app's key and loses it on a fresh pairing: to move between RoadSync and Wheely, forget `HONDA BTU` and pair again. With another app's key, assignments still run but the check is skipped.
-  - Registrations reset at ignition-on. Never write the DFU, colour or screen commands (the PCX project broke mode switching with a screen test).
+  - Registrations reset at ignition-on. On any `0A` outside setup, `bikeScreen.ts` asks for the buttons back. Never write the DFU, colour or screen commands (the PCX project broke mode switching with a screen test).
   - Controller screen → BIKE SETUP shows the last steps; Enter runs it again.
   - Bike log (`src/store/logStore.ts`, last 500 lines, saved): link changes and drop status, setup steps, presses with Bluetooth-to-app delay and what became of each, calls, app front/back.
 
