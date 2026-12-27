@@ -2,7 +2,7 @@
 
 A dashboard for a portrait-mounted phone on a motorcycle: navigation, calls and music, all usable with the handlebar buttons (**Up, Down, Enter, Back**). Touch works too. Android only; built with Expo Router and React Native.
 
-Current version: **0.14.0 (Preview 14)**, not built yet; the last build is 0.13.0 (Preview 13). A prototype road-tested on a Honda H'ness and a Nothing Phone 2.
+Current version: **0.15.0 (Preview 15)**, a prototype road-tested on a Honda H'ness and a Nothing Phone 2.
 
 ## What it does
 
@@ -23,7 +23,7 @@ Current version: **0.14.0 (Preview 14)**, not built yet; the last build is 0.13.
 
 ## Builds
 
-Builds are made with EAS (`eas.json`).
+Builds are made with EAS (`eas.json`). When the EAS free builds run out, run the **Android preview** workflow on GitHub Actions instead.
 
 | Profile | Use |
 | --- | --- |

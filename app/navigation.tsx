@@ -37,6 +37,7 @@ import {
 import { createRouteTracker, splitRoute } from '../src/services/progress';
 import { PIN_LABEL, storeSavedPlace } from '../src/services/savedPlaces';
 import { createRouteSampler, SIMULATION_SPEED_MPS } from '../src/services/simulation';
+import { useEasedValue } from '../src/services/useEasedValue';
 import { useSmoothRider } from '../src/services/useSmoothRider';
 import { useAppStore } from '../src/store/appStore';
 import { isCallLive, releaseRinging, useCallStore } from '../src/store/callStore';
@@ -625,6 +626,7 @@ export default function NavigationScreen() {
     previousCameraRef.current = next;
     return next;
   }, [smoothedSpeed, windowHeight]);
+  const pitch = useEasedValue(navCamera.pitch, 1);
 
   const openSearch = useCallback((kind: SearchKind) => {
     if (startAbortRef.current) {
@@ -1160,7 +1162,7 @@ export default function NavigationScreen() {
               recenterToken={recenterToken}
               zoom={navCamera.zoom}
               lookAheadMeters={navCamera.lookAheadMeters}
-              pitch={navCamera.pitch}
+              pitch={pitch}
               arrivedPin={complete}
               allowRotation={mapPickMode}
               northLocked={mapPickMode && northLocked}

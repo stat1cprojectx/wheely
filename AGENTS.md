@@ -11,15 +11,15 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - Ask me followup questions if something requires clarity
 
 ## Where things stand
-**Paused 27/12. To resume:** build Preview 14 (version already 0.14.0; ask first), then get the rider's test results.
-- EAS free Android builds reset 1 Jan 2027. Meanwhile trying GitHub Actions: `.github/workflows/android-preview.yml` (run by hand; `eas build --local` with the same signing key; needs the `EXPO_TOKEN` repository secret; APK is the run's `wheely-preview` artifact). Not yet run successfully.
+**Preview 14 is built** (0.14.0, GitHub Actions run `52133532222`, 27/12; artifact `wheely-preview`). Next: the rider installs it and reports test results.
+- GitHub builds work: `.github/workflows/android-preview.yml` (the rider starts it on GitHub, this Codespace cannot; `eas build --local`, same signing key, `EXPO_TOKEN` repository secret; about 20 min). Use it while the EAS free builds are used up (reset 1 Jan 2027).
 - The old development build (0.5.0) cannot test the fix: it predates Wheely's button setup.
 - Meanwhile on Preview 13, if buttons stop: hold Left (should switch back; not confirmed), else run BIKE SETUP.
 
 - Latest build: **Preview 13** (0.13.0, EAS `a991e205-d70e-48a3-b531-7d9e7c57821b`): quick reconnect and asking for the phone screen around calls, saved bike log (Controller → Share bike log), curved route line (`smoothRoute.ts`), album art theme (`albumPalette.ts`; native `accent` from the cover).
   - Passed (closed): buttons after ignition off/on; curved route line; album art theme; Bluetooth mic routing (voice search through the intercom).
   - Failed: buttons stopped 3 times with the link still up (log 27/12: `example screenshots/Logs Notes-27-12-2026.txt`). The bike sent `0A` (its own screen) twice after several voice searches in a row and once in the main menu; the app only asked back during calls. Running BIKE SETUP brought them back.
-- **Fixed in code (0.14.0), not built:** the Preview 14 build was refused on 27/12, the EAS free Android builds being used up until 1 Jan 2027. `src/input/bikeScreen.ts` takes the buttons back on any `0A` (phone screen request, then full setup after 2 s, at most 6 tries a minute). Typecheck passes; not tried on the bike.
+- **In Preview 14, not yet tried on the bike:** `src/input/bikeScreen.ts` takes the buttons back on any `0A` (phone screen request, then full setup after 2 s, at most 6 tries a minute).
 - Previous: **Preview 12** (0.12.0, EAS `04cc9cac-1388-44b4-9fc7-a8c49b3da8eb`). Passed: BIKE SETUP says "Ready: set up by Wheely"; no new pairing needed; new icon (may be replaced with an original one later).
 - Passed on Preview 11: lower rider arrow and flatter tilt; button pairing and use without RoadSync, including after ignition off/on.
 - Passed (trip tests): new trip after exiting starts from here; FOLLOW highlighted when off route; IGNORE then START works; START after leaving the shown route gets a new route. "Call from <name>" is heard, and music stops and resumes around it.
@@ -30,7 +30,7 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - App icon: `assets/icon.png` and `assets/adaptive-icon.png`, cut from the rider's `assets/logo/logo wheely 1.png` (emblem within 300 px of centre).
 
 ## Next
-1. **Preview 14** (build only when asked): just the button fix above.
+1. **Preview 15** (0.15.0, GitHub build): test together with the Preview 14 button fix. Banner shows distance and a 2-line instruction (road name removed); place and transit icons hidden during a ride; tilt 20° stopped, 28° moving, 35° above 60 km/h (`camera.ts`, eased by `useEasedValue`).
    - Rider's test: 5–6 voice searches in a row, normal menu and map use; if buttons stop, wait 10 s before running setup, then share the bike log (look for `bike screen:` lines).
 2. Spoken turn directions from Google's route instructions, and a setting that speaks the highlighted button (`expo-speech`, as "Call from" does; same volume). No Navigation SDK.
 3. Screen timeout setting, only after trying voice. Until then the screen never times out. Screen-off or locked use would need a foreground service (React Native timers stop when the activity pauses).
@@ -44,7 +44,7 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - Dev environment: GitHub Codespace. The rider road-tests the standalone EAS `preview` build (JS bundled; every change needs a new build). `development` + `npx expo start --dev-client --tunnel` is for live fixes; each install replaces the other. Expo Go (`npm run go:tunnel`, after `npx expo login --no-browser`) works for UI only.
 - Build (ask first): bump `version` in `app.json`, `package.json` and `package-lock.json`, `npm run typecheck`, then `npx eas-cli build -p android --profile preview --message "Preview N" --non-interactive --no-wait`. Watch with `eas-cli build:view <id> --json` in a background shell; `build:cancel <id>` stops one. EAS uploads the working tree and auto-increments the Android build number. Builds have taken from a few minutes to over three hours.
 - No Android SDK or Kotlin compiler here: native changes first compile on EAS.
-- Versions: 0.x while testing; 0.4.0–0.14.0 are "Preview 4"–"Preview 14" (11 map camera and button pairing, 12 key check and icon) (5 calls, 7 music and sounds, 8 trip fixes, 9 bigger landing media and Home/Work in search). Settings shows `buildLabel()` from `src/config/buildInfo.ts`.
+- Versions: 0.x while testing; 0.4.0–0.15.0 are "Preview 4"–"Preview 15" (11 map camera and button pairing, 12 key check and icon) (5 calls, 7 music and sounds, 8 trip fixes, 9 bigger landing media and Home/Work in search). Settings shows `buildLabel()` from `src/config/buildInfo.ts`.
 - Keep `enableMinifyInReleaseBuilds: false` (R8 crashed on launch, `WorkDatabase`). `expo-build-properties` in `app.json` also limits builds to `arm64-v8a`.
 - `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set in the Codespace and in the EAS `development` environment (used by both profiles); `app.config.js` puts it in the manifest. It needs Routes API, Places API (New) and Maps SDK for Android.
 - **Play Protect blocks the APK install** ("App blocked to protect your device") because the app declares notification access; the rider gets past it. Expect it on every build; don't uninstall to update (saved places would be lost).
@@ -110,9 +110,9 @@ Routes: `/`, `/navigation`, `/more`, `/contacts`, `/settings`, `/controller`.
 - Buttons (rider's rules, handled in `ControllerProvider`): Back never answers, declines or ends a call. Ringing highlights Answer once; after any screen change the screen's own button is highlighted (`releaseRinging()` in every `BackHandler`). Answered/outgoing calls highlight Hang up, which takes the music card's place in the order. Presses are ignored for 1 s after the card changes; a second incoming call is ignored. Outgoing calls can't tell when answered ("Outgoing call" + timer). Hang up is large for touch.
 
 ## Maps, search and routing
-- Surfaces (`MapSurface`): Google (`GoogleMapView`) whenever the key is set, **including Expo Go** (what the rider tests); else MapLibre + OpenFreeMap (`MapLibreMap`, dev build) or `RealMap` (Expo Go, OSM raster via `tile.openstreetmap.de`; `tile.openstreetmap.org` blocks apps). Google keeps its default look; `customMapStyle` only hides road names (an unknown `featureType` rejects the whole style).
+- Surfaces (`MapSurface`): Google (`GoogleMapView`) whenever the key is set, **including Expo Go** (what the rider tests); else MapLibre + OpenFreeMap (`MapLibreMap`, dev build) or `RealMap` (Expo Go, OSM raster via `tile.openstreetmap.de`; `tile.openstreetmap.org` blocks apps). Google keeps its default look; `customMapStyle` only hides things: place and transit labels and icons during a ride, plus road names at close zoom (an unknown `featureType` rejects the whole style).
 - Route width follows real zoom (`routeWidthForZoom` in `camera.ts`) with a dark border; road names show inside the line from `ROAD_NAME_MIN_ZOOM` (18) while riding.
-- Camera: speed-adaptive zoom 20→15.5 (zooms out past 50 km/h, smoothed, frozen while panning), tilt 20°, 30° above 60 km/h; rider arrow low on screen when stopped (`RIDER_DROP` 0.28 of the map window below centre, 90–200 dp) and 20 dp higher while moving (rider's choices; all in `camera.ts`). `useSmoothRider` moves arrow, camera and grey/blue cut every 120 ms between 1 Hz fixes. Arrow is a native bitmap (`riderPuckImage.ts`; MapLibre uses `RiderPuck.tsx`) with an accuracy halo, snapped to the heading-aware route projection.
+- Camera: speed-adaptive zoom 20→15.5 (zooms out past 50 km/h, smoothed, frozen while panning), tilt 20° stopped, 28° moving, 35° above 60 km/h; rider arrow low on screen when stopped (`RIDER_DROP` 0.28 of the map window below centre, 90–200 dp) and 20 dp higher while moving (rider's choices; all in `camera.ts`). `useSmoothRider` moves arrow, camera and grey/blue cut every 120 ms between 1 Hz fixes. Arrow is a native bitmap (`riderPuckImage.ts`; MapLibre uses `RiderPuck.tsx`) with an accuracy halo, snapped to the heading-aware route projection.
 - Location (`location.ts`): highest accuracy, 1 s, `distanceInterval: 0` (standstill must still report).
 - Map pick (`mapPick.tsx`): tap a named place or long-press + confirm; preview commits immediately, naming happens in the background, the gap to the exact pin stays visible.
 - Search: Google Places (New) first (50-call session cap, cache, 600 ms debounce, 3 chars, 8 s timeout, abort, 402/403/429 circuit breaker), Nominatim fallback.

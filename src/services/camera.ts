@@ -60,9 +60,10 @@ const MOVING_LIFT = 20;
 /** [km/h to switch on, km/h to switch off]; the gap stops flickering at the limit. */
 const MOVING_KMH = [5, 3] as const;
 const FAST_KMH = [60, 57] as const;
-/** Nearly top-down, leaning a little further at speed. Degrees. */
+/** Nearly top-down when stopped, leaning further when moving and at speed. Degrees. */
 export const NAV_PITCH = 20;
-const FAST_PITCH = 30;
+const MOVING_PITCH = 28;
+const FAST_PITCH = 35;
 
 export type NavCamera = {
   zoom: number;
@@ -77,7 +78,7 @@ export function adaptiveNavCamera(speedMps: number, visibleHeight: number, previ
   // A quarter step is needed to move, so a steady speed does not make it hunt.
   const zoom = previous && Math.abs(target - previous.zoom) < 0.25 ? previous.zoom : target;
   const moving = kmh > MOVING_KMH[previous?.moving ? 1 : 0];
-  const pitch = kmh > FAST_KMH[previous?.pitch === FAST_PITCH ? 1 : 0] ? FAST_PITCH : NAV_PITCH;
+  const pitch = kmh > FAST_KMH[previous?.pitch === FAST_PITCH ? 1 : 0] ? FAST_PITCH : moving ? MOVING_PITCH : NAV_PITCH;
 
   // Keep the rider at the same place low on the screen at any zoom, so most of
   // the map shows the road ahead.

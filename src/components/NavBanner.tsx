@@ -39,13 +39,10 @@ export function NavBanner({ step, distanceToTurn, destination, units }: Props) {
         <MaterialIcons name={turnIcon(step?.maneuver)} size={26} color={colors.onPrimaryContainer} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm }}>
-          <Text style={[type.headlineMd, { color: colors.onSurface }]}>
-            {formatDistance(distanceToTurn, units)}
-          </Text>
-          {!!step?.road && <Text style={[type.monoSml, { color: colors.primary }]} numberOfLines={1}>{step.road}</Text>}
-        </View>
-        <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
+        <Text style={[type.headlineMd, { color: colors.onSurface }]}>
+          {formatDistance(distanceToTurn, units)}
+        </Text>
+        <Text style={[type.bodySm, { color: colors.onSurfaceVariant }]} numberOfLines={2}>
           {step?.instruction ?? `Route to ${destination}`}
         </Text>
       </View>

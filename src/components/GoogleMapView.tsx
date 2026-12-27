@@ -26,7 +26,11 @@ const IDLE_DELTA = 0.012;
 // undefined) so the native side actually clears the previous style. Only use
 // documented feature types: one unknown type makes Google reject the whole style.
 const DEFAULT_STYLE: never[] = [];
-const HIDE_ROAD_NAMES = [{ featureType: 'road', elementType: 'labels', stylers: [{ visibility: 'off' }] }];
+const hideLabels = (featureType: string) => ({ featureType, elementType: 'labels', stylers: [{ visibility: 'off' }] });
+// A ride drops place and transit icons and names. The SDK can only hide whole
+// kinds of place, not those further than some distance.
+const RIDE_STYLE = [hideLabels('poi'), hideLabels('transit')];
+const RIDE_STYLE_NO_ROAD_NAMES = [...RIDE_STYLE, hideLabels('road')];
 
 type Props = {
   mode: 'idle' | 'preview' | 'active' | 'complete';
@@ -173,7 +177,7 @@ export function GoogleMapView({
       provider={PROVIDER_GOOGLE}
       style={{ flex: 1 }}
       initialRegion={initial}
-      customMapStyle={hideRoadNames ? HIDE_ROAD_NAMES : DEFAULT_STYLE}
+      customMapStyle={hideRoadNames ? RIDE_STYLE_NO_ROAD_NAMES : isActive ? RIDE_STYLE : DEFAULT_STYLE}
       showsCompass={false}
       showsTraffic
       toolbarEnabled={false}
