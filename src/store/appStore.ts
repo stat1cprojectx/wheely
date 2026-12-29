@@ -15,6 +15,16 @@ export type SavedPlace = {
   longitude: number;
 };
 
+/** A place the rider added. `name` is the maps name; `customName` is what the rider called it. */
+export type CustomPlace = {
+  id: string;
+  name: string;
+  customName?: string;
+  subtitle?: string;
+  latitude: number;
+  longitude: number;
+};
+
 export type Contact = { name: string; number: string };
 export type Favourite = Contact & { id: string };
 export const MAX_FAVOURITES = 5;
@@ -55,6 +65,11 @@ type AppState = {
   destinationLongitude: number | null;
   homePlace: SavedPlace | null;
   workPlace: SavedPlace | null;
+  /** Any number of them; sorted by name where shown. */
+  savedPlaces: CustomPlace[];
+  addSavedPlace: (place: CustomPlace) => void;
+  updateSavedPlace: (id: string, changes: Partial<Omit<CustomPlace, 'id'>>) => void;
+  removeSavedPlace: (id: string) => void;
   lastKey: string | null;
   textEditing: boolean;
   /** Connection to the bike's buttons; null when unused. Not saved. */
@@ -91,6 +106,11 @@ export const useAppStore = create<AppState>()(
       destinationLongitude: null,
       homePlace: null,
       workPlace: null,
+      savedPlaces: [],
+      addSavedPlace: (place) => set((s) => ({ savedPlaces: [...s.savedPlaces, place] })),
+      updateSavedPlace: (id, changes) =>
+        set((s) => ({ savedPlaces: s.savedPlaces.map((p) => (p.id === id ? { ...p, ...changes } : p)) })),
+      removeSavedPlace: (id) => set((s) => ({ savedPlaces: s.savedPlaces.filter((p) => p.id !== id) })),
       lastKey: null,
       textEditing: false,
       bikeState: null,
@@ -151,6 +171,7 @@ export const useAppStore = create<AppState>()(
         showSimulator: s.showSimulator,
         homePlace: s.homePlace,
         workPlace: s.workPlace,
+        savedPlaces: s.savedPlaces,
         favourites: s.favourites,
         lastContact: s.lastContact,
         musicApp: s.musicApp,

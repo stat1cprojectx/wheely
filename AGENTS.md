@@ -11,7 +11,9 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - Ask me followup questions if something requires clarity
 
 ## Where things stand
-**Preview 15 is built** (0.15.0, GitHub Actions run `52139348789`, 27/12; artifact `wheely-preview`; includes the Preview 14 button fix). Rider's test: turn banner (closed), hidden place and transit icons (passed) and the GitHub build (passed) are good. Buttons pair normally and no longer need manual re-pairing, though the rider feels they still drop briefly and come back (check the bike log). Tilt raised after that test: 20° stopped, 36° moving, 43° above 60 km/h. **Preview 16** (0.16.0) holds it: committed for a GitHub build the rider starts; not yet built or tried.
+**Preview 17 (0.17.0) is committed and pushed**; the rider starts the GitHub build. It adds saved places (tilt and arrow from Preview 16 included). Not yet built or tried. Next: the rider tests saved places, tilt, rider arrow and buttons.
+- Preview 15 (GitHub run `52139348789`, 27/12) results: turn banner (closed), hidden place and transit icons (passed), GitHub build (passed). Buttons pair normally and no longer need manual re-pairing, though the rider feels they still drop briefly and come back (check the bike log).
+- Preview 16 (0.16.0, tilt raised to 20° stopped, 36° moving, 43° above 60 km/h): the rider started its workflow; no result or test reported.
 - GitHub builds work: `.github/workflows/android-preview.yml` (the rider starts it on GitHub, this Codespace cannot; `eas build --local`, same signing key, `EXPO_TOKEN` repository secret; about 20 min). Use it while the EAS free builds are used up (reset 1 Jan 2027).
 - The old development build (0.5.0) cannot test the fix: it predates Wheely's button setup.
 - Meanwhile on Preview 13, if buttons stop: hold Left (should switch back; not confirmed), else run BIKE SETUP.
@@ -30,8 +32,10 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - App icon: `assets/icon.png` and `assets/adaptive-icon.png`, cut from the rider's `assets/logo/logo wheely 1.png` (emblem within 300 px of centre).
 
 ## Next
-1. **Preview 15** (0.15.0, GitHub build): test together with the Preview 14 button fix. Banner shows distance and a 2-line instruction (road name removed); place and transit icons hidden during a ride; tilt 20° stopped, 28° moving, 35° above 60 km/h (`camera.ts`, eased by `useEasedValue`). Since raised to 36° and 43° (Preview 16: check the tilt and that the rider arrow stays at the same spot).
-   - Rider's test: 5–6 voice searches in a row, normal menu and map use; if buttons stop, wait 10 s before running setup, then share the bike log (look for `bike screen:` lines).
+1. **Test Preview 17** (0.17.0, GitHub build):
+   - Saved places: add by search, voice and map pick; rename, clear the name, delete; Back at each step; bike buttons scroll a long list; More's six rows during a ride are not cramped.
+   - Tilt 36° moving, 43° above 60 km/h; the rider arrow stays at the same spot and does not look too squashed (if it does, lengthen the arrow image, keep it flat).
+   - Buttons: 5–6 voice searches in a row, normal menu and map use; if buttons stop, wait 10 s before running setup, then share the bike log (look for `bike screen:` lines).
 2. Spoken turn directions from Google's route instructions, and a setting that speaks the highlighted button (`expo-speech`, as "Call from" does; same volume). No Navigation SDK.
 3. Screen timeout setting, only after trying voice. Until then the screen never times out. Screen-off or locked use would need a foreground service (React Native timers stop when the activity pauses).
 4. Later:
@@ -44,7 +48,7 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - Dev environment: GitHub Codespace. The rider road-tests the standalone EAS `preview` build (JS bundled; every change needs a new build). `development` + `npx expo start --dev-client --tunnel` is for live fixes; each install replaces the other. Expo Go (`npm run go:tunnel`, after `npx expo login --no-browser`) works for UI only.
 - Build (ask first): bump `version` in `app.json`, `package.json` and `package-lock.json`, `npm run typecheck`, then `npx eas-cli build -p android --profile preview --message "Preview N" --non-interactive --no-wait`. Watch with `eas-cli build:view <id> --json` in a background shell; `build:cancel <id>` stops one. EAS uploads the working tree and auto-increments the Android build number. Builds have taken from a few minutes to over three hours.
 - No Android SDK or Kotlin compiler here: native changes first compile on EAS.
-- Versions: 0.x while testing; 0.4.0–0.16.0 are "Preview 4"–"Preview 16" (11 map camera and button pairing, 12 key check and icon) (5 calls, 7 music and sounds, 8 trip fixes, 9 bigger landing media and Home/Work in search). Settings shows `buildLabel()` from `src/config/buildInfo.ts`.
+- Versions: 0.x while testing; 0.4.0–0.17.0 are "Preview 4"–"Preview 17" (11 map camera and button pairing, 12 key check and icon) (5 calls, 7 music and sounds, 8 trip fixes, 9 bigger landing media and Home/Work in search). Settings shows `buildLabel()` from `src/config/buildInfo.ts`.
 - Keep `enableMinifyInReleaseBuilds: false` (R8 crashed on launch, `WorkDatabase`). `expo-build-properties` in `app.json` also limits builds to `arm64-v8a`.
 - `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set in the Codespace and in the EAS `development` environment (used by both profiles); `app.config.js` puts it in the manifest. It needs Routes API, Places API (New) and Maps SDK for Android.
 - **Play Protect blocks the APK install** ("App blocked to protect your device") because the app declares notification access; the rider gets past it. Expect it on every build; don't uninstall to update (saved places would be lost).
@@ -67,10 +71,14 @@ Routes: `/`, `/navigation`, `/more`, `/contacts`, `/settings`, `/controller`.
 
 ### Landing (`/`)
 - No map or GPS. Six equal rows: `ShortcutCard` Where to? (1), `ShortcutCard` Call someone? (1), `MediaCard variant="full"` (4), then `Dock` (More). Order: `where-to`, `call`, `prev`, `play`, `next`, `more`.
-- Home and Work are deliberately not here (rider's choice, to give music the room). `design/new main screen*` mockups predate this.
+- Home, Work and saved places are deliberately not here (rider's choice, to give music the room). `design/new main screen*` mockups predate this.
 
-### Search (`DestinationOverlay`, used by `/navigation` and More's Update rows)
-- Search field, voice row, then large cards (current location for origin, select on map, Home, Work), then results. The list scrolls with the highlight.
+### Search (`DestinationOverlay`, used by `/navigation` and More's Update rows and Add saved place)
+- Search field, voice row, then large cards (current location for origin, select on map, Home, Work, saved places), then results. The list scrolls with the highlight.
+- Saved places (first version tried in Expo Go: search and map pick worked; the rider then moved managing to More to declutter. This layout not yet tried). Rider's decisions:
+  - "Where to?" only lists them, after Home and Work, A–Z by the name shown (custom name, else maps name), destination only, not "From". No limit.
+  - More → Update Saved Places (`SavedPlacesEditor.tsx`): "Add saved place" on top, then the places A–Z; selecting one opens Rename / Delete (asks to confirm). No separate Edit button. An empty name brings back the maps name. Home and Work keep their own Update rows.
+  - Adding uses the Update Home search and map pick, saves at once with the maps name, returns to the list with the new row highlighted and does not start a trip. Same spot again (within ~5 m) highlights the existing one.
 - An unset Home/Work card switches that search to save it (`onSetSaved`); Back returns to the normal search.
 - Keyboard focus on open uses a blur/refocus cycle (Expo Go Android loses the first keystrokes otherwise); re-check its timing if initial typing regresses.
 - Voice (keyed mode): `expo-speech-recognition` + `src/services/voiceSearch.ts` (`en-IN`), `modules/wheely-bluetooth-mic` forces headset SCO with phone-mic fallback; dev/preview builds only. On the final transcript focus returns to `dest-voice` (Enter re-speaks), Down walks results, Enter picks → preview with START focused.
@@ -86,7 +94,7 @@ Routes: `/`, `/navigation`, `/more`, `/contacts`, `/settings`, `/controller`.
 - Arrival stays on screen (destination pin, last-mile gap) with I'VE ARRIVED / SEARCH AGAIN.
 
 ### More (`/more`)
-- Opens over landing or a ride (the ride keeps running). Rows: Volume, Call someone? (only during a trip, `from=trip`), Update Home, Update Work, Settings.
+- Opens over landing or a ride (the ride keeps running). Rows: Volume, Call someone? (only during a trip, `from=trip`), Update Home, Update Work, Update Saved Places, Settings.
 - Volume (`VolumeRow`, `useMediaVolume`, phone's media stream), highlighted first: Up/Down move as usual until Enter, then Up louder, Down quieter; Back or Enter leaves; touch drag works.
 - Update rows only change the saved place (search or `SavedPlaceMapPicker`); `savedPlaces.ts` replaces "Selected on map" with the looked-up name.
 

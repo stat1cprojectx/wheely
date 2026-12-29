@@ -1,12 +1,50 @@
-import { useAppStore } from '../store/appStore';
+import { useAppStore, type CustomPlace } from '../store/appStore';
 import { reverseGeocodePoint, type PlaceResult } from './routing';
 
 export type SavedKind = 'home' | 'work';
+/** What a search or map pick is saving: Home, Work or one more saved place. */
+export type SaveTarget = SavedKind | 'place';
 
 /** Stand-in text for a point chosen on the map before its street name is known. */
 export const PIN_LABEL = 'Selected on map';
 
-export const savedLabel = (kind: SavedKind) => (kind === 'home' ? 'Home' : 'Work');
+export const savedLabel = (kind: SaveTarget) =>
+  kind === 'home' ? 'Home' : kind === 'work' ? 'Work' : 'saved place';
+
+export const placeTitle = (place: CustomPlace) => place.customName ?? place.name;
+
+/** One A to Z list by the name shown, whether the rider or the map named it. */
+export const sortPlaces = (places: CustomPlace[]) =>
+  [...places].sort((a, b) => placeTitle(a).localeCompare(placeTitle(b), undefined, { sensitivity: 'base', numeric: true }));
+
+/** About 5 m: the same place picked again. */
+const SAME_PLACE_DEGREES = 0.00005;
+
+/** Adds a place and returns its id, or the id of the one already saved there. */
+export function addPlace(place: PlaceResult) {
+  const { latitude, longitude } = place.coordinate;
+  const { savedPlaces, addSavedPlace } = useAppStore.getState();
+  const existing = savedPlaces.find(
+    (p) => Math.abs(p.latitude - latitude) < SAME_PLACE_DEGREES && Math.abs(p.longitude - longitude) < SAME_PLACE_DEGREES,
+  );
+  if (existing) return existing.id;
+
+  const id = `saved-${Date.now()}`;
+  addSavedPlace({ id, name: place.name, subtitle: place.subtitle, latitude, longitude });
+  if (place.name === PIN_LABEL || place.subtitle === PIN_LABEL) {
+    reverseGeocodePoint(place.coordinate)
+      .then((reverse) => {
+        if (!reverse) return;
+        // Only the maps name changes, so a rename made meanwhile is kept.
+        useAppStore.getState().updateSavedPlace(id, {
+          ...(place.name === PIN_LABEL ? { name: reverse.name } : null),
+          subtitle: reverse.subtitle,
+        });
+      })
+      .catch(() => undefined);
+  }
+  return id;
+}
 
 function write(kind: SavedKind, place: PlaceResult) {
   const { saveHomePlace, saveWorkPlace } = useAppStore.getState();

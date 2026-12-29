@@ -11,6 +11,7 @@ export type MenuRowProps = {
   iconColor: string;
   iconSize?: number;
   title: string;
+  titleLines?: number;
   subtitle: string;
   trailingIcon?: keyof typeof MaterialIcons.glyphMap;
   trailingColor: string;
@@ -26,6 +27,7 @@ export function MenuRow({
   iconColor,
   iconSize = 52,
   title,
+  titleLines = 2,
   subtitle,
   trailingIcon = 'chevron-right',
   trailingColor,
@@ -69,7 +71,7 @@ export function MenuRow({
         <MaterialIcons name={icon} size={iconSize} color={iconColor} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={[type.headlineMd, { color: colors.onSurface }]} numberOfLines={2}>{title}</Text>
+        <Text style={[type.headlineMd, { color: colors.onSurface }]} numberOfLines={titleLines}>{title}</Text>
         <Text style={[type.bodyMd, { color: colors.onSurfaceVariant }]} numberOfLines={1}>{subtitle}</Text>
       </View>
       <MaterialIcons name={trailingIcon} size={trailingIcon === 'chevron-right' ? 42 : 32} color={trailingColor} />

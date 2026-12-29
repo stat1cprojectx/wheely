@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 import type { FocusApi } from '../input/useFocusScope';
 import type { LatLng } from '../services/location';
 import { distanceMeters, identifyMapPlace, isAbortError } from '../services/routing';
-import { PIN_LABEL, savedLabel, type SavedKind } from '../services/savedPlaces';
+import { PIN_LABEL, savedLabel, type SaveTarget } from '../services/savedPlaces';
 import { controlHeight, radius, spacing, type, useTheme } from '../theme/tokens';
 import { Focusable } from './Focusable';
 
@@ -90,8 +90,8 @@ type ControlsProps = {
   focus: FocusApi;
   pendingPin: LatLng | null;
   northLocked: boolean;
-  /** Set when the point will be saved as Home or Work. */
-  saveAs?: SavedKind | null;
+  /** Set when the point will be saved rather than ridden to. */
+  saveAs?: SaveTarget | null;
   error?: string | null;
   onConfirm: () => void;
   onPickAgain: () => void;
@@ -116,11 +116,12 @@ export function MapPickControls({
   const { colors } = useTheme();
   const label = saveAs ? savedLabel(saveAs) : null;
   const title = pendingPin
-    ? `${label ?? 'Destination'} pin selected`
+    ? `${saveAs === 'place' ? 'Place' : (label ?? 'Destination')} pin selected`
     : label
       ? `Set ${label} on map`
       : 'Select destination on map';
-  const confirmText = label ? `SAVE AS ${label.toUpperCase()}` : 'USE THIS DESTINATION';
+  const confirmText =
+    saveAs === 'place' ? 'SAVE PLACE' : label ? `SAVE AS ${label.toUpperCase()}` : 'USE THIS DESTINATION';
 
   const roundButton = {
     width: 44,

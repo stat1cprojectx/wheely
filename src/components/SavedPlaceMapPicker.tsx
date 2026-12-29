@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusScope } from '../input/useFocusScope';
 import { getCurrentLocation, watchLocation, type LatLng } from '../services/location';
 import type { PlaceResult } from '../services/routing';
-import { PIN_LABEL, type SavedKind } from '../services/savedPlaces';
+import { PIN_LABEL, type SaveTarget } from '../services/savedPlaces';
 import { useNavigationStore } from '../store/navigationStore';
 import { spacing } from '../theme/tokens';
 import { MapBackdrop } from './MapBackdrop';
@@ -12,13 +12,13 @@ import { MapPickControls, mapPickOrder, useMapPick } from './mapPick';
 import { MapSurface } from './MapSurface';
 
 type Props = {
-  kind: SavedKind;
+  kind: SaveTarget;
   onPick: (place: PlaceResult) => void;
   onCancel: () => void;
 };
 
 /**
- * Full-screen map for changing Home or Work. It keeps its own location and
+ * Full-screen map for saving Home, Work or another place. It keeps its own location and
  * camera state, so a ride running underneath is not touched.
  */
 export function SavedPlaceMapPicker({ kind, onPick, onCancel }: Props) {

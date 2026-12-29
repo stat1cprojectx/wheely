@@ -1,22 +1,23 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BackHandler, View } from 'react-native';
 import { AppShell } from '../src/components/AppShell';
 import { BackDock } from '../src/components/BackDock';
 import { DestinationOverlay } from '../src/components/DestinationOverlay';
 import { MenuRow } from '../src/components/MenuRow';
 import { SavedPlaceMapPicker } from '../src/components/SavedPlaceMapPicker';
+import { SavedPlacesEditor } from '../src/components/SavedPlacesEditor';
 import { SlideSwap } from '../src/components/SlideSwap';
 import { VolumeRow } from '../src/components/VolumeRow';
 import { useFocusScope } from '../src/input/useFocusScope';
 import { useMediaVolume } from '../src/services/media';
 import type { PlaceResult } from '../src/services/routing';
-import { storeSavedPlace, type SavedKind } from '../src/services/savedPlaces';
+import { addPlace, storeSavedPlace, type SaveTarget } from '../src/services/savedPlaces';
 import { useAppStore } from '../src/store/appStore';
 import { releaseRinging } from '../src/store/callStore';
 import { spacing, useTheme } from '../src/theme/tokens';
 
-const ORDER = ['volume', 'phone', 'home', 'work', 'settings', 'go-back'];
+const ORDER = ['volume', 'phone', 'home', 'work', 'places', 'settings', 'go-back'];
 
 export default function MoreScreen() {
   const router = useRouter();
@@ -29,8 +30,12 @@ export default function MoreScreen() {
   const homePlace = useAppStore((s) => s.homePlace);
   const workPlace = useAppStore((s) => s.workPlace);
   const lastContact = useAppStore((s) => s.lastContact);
-  // Which saved location is being changed. Editing never starts a trip.
-  const [editing, setEditing] = useState<SavedKind | null>(null);
+  // Which saved location is being changed or added. Editing never starts a trip.
+  const [editing, setEditing] = useState<SaveTarget | null>(null);
+  // Update Saved Places, and the row to highlight when it opens.
+  const [showPlaces, setShowPlaces] = useState(false);
+  const [placeFocus, setPlaceFocus] = useState('add');
+  const placesBackRef = useRef<(() => boolean) | null>(null);
   const [pickingOnMap, setPickingOnMap] = useState(false);
 
   const stopEditing = () => {
@@ -39,22 +44,29 @@ export default function MoreScreen() {
   };
 
   const savePlace = (place: PlaceResult) => {
-    if (editing) storeSavedPlace(editing, place);
+    if (editing === 'place') setPlaceFocus(addPlace(place));
+    else if (editing) storeSavedPlace(editing, place);
     stopEditing();
   };
 
   // Hardware/gesture Back steps out of the slider, map or search before More.
   useEffect(() => {
-    if (!editing && !adjusting) return;
+    if (!editing && !adjusting && !showPlaces) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       releaseRinging();
       if (adjusting) setAdjusting(false);
       else if (pickingOnMap) setPickingOnMap(false);
-      else setEditing(null);
+      else if (editing) setEditing(null);
+      else placesBackRef.current?.();
       return true;
     });
     return () => sub.remove();
-  }, [adjusting, editing, pickingOnMap]);
+  }, [adjusting, editing, pickingOnMap, showPlaces]);
+
+  const openPlaces = () => {
+    setPlaceFocus('add');
+    setShowPlaces(true);
+  };
 
   const focus = useFocusScope({
     id: 'more',
@@ -75,6 +87,7 @@ export default function MoreScreen() {
         case 'phone': router.push('/contacts'); return;
         case 'home': setEditing('home'); return;
         case 'work': setEditing('work'); return;
+        case 'places': openPlaces(); return;
         case 'settings': router.push('/settings'); return;
         case 'go-back': router.back(); return;
       }
@@ -90,14 +103,26 @@ export default function MoreScreen() {
   });
 
   return (
-    <AppShell liftsIn footer={editing ? null : <BackDock focus={focus} onBack={() => router.back()} />}>
+    <AppShell liftsIn footer={editing || showPlaces ? null : <BackDock focus={focus} onBack={() => router.back()} />}>
       <SlideSwap
-        viewKey={!editing ? 'menu' : pickingOnMap ? 'map' : 'search'}
-        depth={!editing ? 0 : pickingOnMap ? 2 : 1}
+        viewKey={editing ? (pickingOnMap ? 'map' : 'search') : showPlaces ? 'places' : 'menu'}
+        depth={(showPlaces ? 1 : 0) + (editing ? (pickingOnMap ? 2 : 1) : 0)}
         background={colors.background}
         style={{ flex: 1 }}
       >
-        {!editing && (
+        {!editing && showPlaces && (
+          <SavedPlacesEditor
+            backRef={placesBackRef}
+            initialFocusId={placeFocus}
+            onClose={() => setShowPlaces(false)}
+            onAdd={() => {
+              setPlaceFocus('add');
+              setEditing('place');
+            }}
+          />
+        )}
+
+        {!editing && !showPlaces && (
           <View style={{ flex: 1, gap: spacing.md }}>
             <VolumeRow
               focus={focus}
@@ -139,6 +164,16 @@ export default function MoreScreen() {
               trailingIcon="edit-location-alt"
               trailingColor={colors.primary}
               onPress={() => setEditing('work')}
+            />
+            <MenuRow
+              id="places"
+              focus={focus}
+              icon="bookmarks"
+              iconColor={colors.tertiary}
+              title="Update Saved Places"
+              subtitle="Add, rename or delete"
+              trailingColor={colors.tertiary}
+              onPress={openPlaces}
             />
             <MenuRow
               id="settings"

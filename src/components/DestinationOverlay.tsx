@@ -6,7 +6,7 @@ import { SLIDE_MS } from '../navigation/transitions';
 import { useAppStore, type SavedPlace } from '../store/appStore';
 import { isAbortError, searchPlaces, type PlaceResult } from '../services/routing';
 import { getCurrentLocation, type LatLng } from '../services/location';
-import { savedLabel } from '../services/savedPlaces';
+import { placeTitle, savedLabel, sortPlaces, type SaveTarget } from '../services/savedPlaces';
 import { useVoiceSearch } from '../services/voiceSearch';
 import { radius, spacing, type, useTheme } from '../theme/tokens';
 import { Focusable } from './Focusable';
@@ -19,7 +19,7 @@ const CARD_HEIGHT = 88;
 type Props = {
   onClose: () => void;
   onPick: (place: PlaceResult) => void;
-  saveAs?: 'home' | 'work' | null;
+  saveAs?: SaveTarget | null;
   /** An unset Home or Work was chosen: the next place picked should be saved as it. */
   onSetSaved?: (kind: 'home' | 'work') => void;
   initialQuery?: string;
@@ -59,6 +59,8 @@ export function DestinationOverlay({
   const setTextEditing = useAppStore((s) => s.setTextEditing);
   const homePlace = useAppStore((s) => s.homePlace);
   const workPlace = useAppStore((s) => s.workPlace);
+  const savedPlaces = useAppStore((s) => s.savedPlaces);
+  const places = useMemo(() => sortPlaces(savedPlaces), [savedPlaces]);
 
   useEffect(() => {
     getCurrentLocation().then(setNear).catch(() => undefined);
@@ -141,6 +143,8 @@ export function DestinationOverlay({
   const showPickOnMap = showSaved && !!onPickOnMap;
   // While changing Home or Work, offering either as the answer would only copy it.
   const showShortcuts = showSaved && !saveAs;
+  // Saved places are destinations only; choosing "From" offers Home and Work.
+  const showPlaces = showShortcuts && mode === 'destination';
   const mapLabel = saveAs ? `Set ${savedLabel(saveAs)} on map` : 'Select destination on map';
   const order = [
     'dest-search',
@@ -148,6 +152,7 @@ export function DestinationOverlay({
     ...(onPickCurrentLocation && !saveAs ? ['dest-current'] : []),
     ...(showPickOnMap ? ['dest-pick-map'] : []),
     ...(showShortcuts ? savedItems.map((i) => i.id) : []),
+    ...(showPlaces ? places.map((p) => p.id) : []),
     ...results.map((r) => `res-${r.id}`),
     'dest-close',
   ];
@@ -190,6 +195,14 @@ export function DestinationOverlay({
     inputRef.current?.focus();
   };
 
+  const choosePlace = (place: (typeof places)[number]) =>
+    onPick({
+      id: place.id,
+      name: placeTitle(place),
+      subtitle: place.subtitle ?? place.name,
+      coordinate: { latitude: place.latitude, longitude: place.longitude },
+    });
+
   const scope = useFocusScope({
     id: 'destination-overlay',
     priority: 10,
@@ -226,6 +239,8 @@ export function DestinationOverlay({
       }
       const saved = savedItems.find((item) => item.id === id);
       if (saved) return chooseSaved(saved);
+      const place = places.find((p) => p.id === id);
+      if (place) return choosePlace(place);
       const result = results.find((r) => `res-${r.id}` === id);
       if (result) onPick(result);
     },
@@ -523,6 +538,22 @@ export function DestinationOverlay({
               iconColor={item.color}
               iconSize={40}
               onPress={() => chooseSaved(item)}
+              style={{ height: CARD_HEIGHT }}
+            />,
+          ))}
+
+          {showPlaces && places.map((place) => slot(place.id,
+            <ShortcutCard
+              id={place.id}
+              focus={scope}
+              label={placeTitle(place)}
+              labelLines={1}
+              subtitle={place.customName ? place.name : (place.subtitle ?? '')}
+              mono
+              icon="bookmark"
+              iconColor={colors.tertiary}
+              iconSize={40}
+              onPress={() => choosePlace(place)}
               style={{ height: CARD_HEIGHT }}
             />,
           ))}

@@ -16,6 +16,8 @@ type Props = {
   /** Defaults to the raised surface colour. */
   tileColor?: string;
   iconSize?: number;
+  /** Long place names are cut to one line so the card keeps its height. */
+  labelLines?: number;
   onPress: () => void;
   style?: StyleProp<ViewStyle>;
 };
@@ -31,6 +33,7 @@ export function ShortcutCard({
   iconColor,
   tileColor,
   iconSize = 52,
+  labelLines = 2,
   onPress,
   style,
 }: Props) {
@@ -68,7 +71,7 @@ export function ShortcutCard({
         <MaterialIcons name={icon} size={iconSize} color={iconColor} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={[type.headlineMd, { color: colors.onSurface }]} numberOfLines={2}>{label}</Text>
+        <Text style={[type.headlineMd, { color: colors.onSurface }]} numberOfLines={labelLines}>{label}</Text>
         <Text style={[mono ? type.monoMd : type.bodyMd, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
           {subtitle}
         </Text>

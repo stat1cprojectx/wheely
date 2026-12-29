@@ -2,11 +2,12 @@
 
 A dashboard for a portrait-mounted phone on a motorcycle: navigation, calls and music, all usable with the handlebar buttons (**Up, Down, Enter, Back**). Touch works too. Android only; built with Expo Router and React Native.
 
-Current version: **0.15.0 (Preview 15)**, a prototype road-tested on a Honda H'ness and a Nothing Phone 2.
+Current version: **0.17.0 (Preview 17)**, a prototype road-tested on a Honda H'ness and a Nothing Phone 2.
 
 ## What it does
 
-- **Navigation:** search (typed or by voice), Home and Work, pick on map, route preview, turn-by-turn with matching turn icons, speed-based zoom, auto reroute, pause and resume.
+- **Navigation:** search (typed or by voice), Home, Work and any number of saved places, pick on map, route preview, turn-by-turn with matching turn icons, speed-based zoom, auto reroute, pause and resume.
+- **Saved places:** More → Update Saved Places adds, renames and deletes them. "Where to?" lists them A–Z after Home and Work.
 - **Calls:** call favourites and contacts, answer, decline and hang up from the bike. Back never ends a call.
 - **Music:** play, pause, next and previous for whatever the phone is playing. Play from silence starts your preferred music app. The music card shows the song and artist over the album cover, and More has a media volume slider.
 - **Dashboard basics:** click sounds for button presses, screen stays on, dark and light themes, and a theme coloured from the album cover.
@@ -15,8 +16,8 @@ Current version: **0.15.0 (Preview 15)**, a prototype road-tested on a Honda H'n
 | Route | Screen |
 | --- | --- |
 | `/` | Where to?, Call someone?, music, More |
-| `/navigation` | Search (with Home and Work), map pick, route preview and the ride |
-| `/more` | Volume, Update Home, Update Work, Settings (and Call someone? during a trip) |
+| `/navigation` | Search (with Home, Work and saved places), map pick, route preview and the ride |
+| `/more` | Volume, Update Home, Update Work, Update Saved Places, Settings (and Call someone? during a trip) |
 | `/contacts` | Last contacted, favourites, find a contact |
 | `/settings` | Display, audio, rerouting, music app, button sounds, controller |
 | `/controller` | Bike button status, last button received, on-screen test pad |
