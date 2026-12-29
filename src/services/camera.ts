@@ -62,8 +62,13 @@ const MOVING_KMH = [5, 3] as const;
 const FAST_KMH = [60, 57] as const;
 /** Nearly top-down when stopped, leaning further when moving and at speed. Degrees. */
 export const NAV_PITCH = 20;
-const MOVING_PITCH = 28;
-const FAST_PITCH = 35;
+const MOVING_PITCH = 36;
+const FAST_PITCH = 43;
+/** The tilts RIDER_DROP and MOVING_LIFT were tuned at; steeper ones keep the same screen position. */
+const TUNED_MOVING_PITCH = 28;
+const TUNED_FAST_PITCH = 35;
+/** Camera distance from the map centre, in map heights (Google's 30 degree field of view). */
+const CAMERA_DISTANCE = 1 / (2 * Math.tan((15 * Math.PI) / 180));
 
 export type NavCamera = {
   zoom: number;
@@ -71,6 +76,18 @@ export type NavCamera = {
   pitch: number;
   moving: boolean;
 };
+
+/**
+ * The ground distance behind the camera's centre to use at `pitch`, so the rider
+ * appears where `drop` put them at `tunedPitch`. Tilting more would otherwise
+ * push the rider up the screen. All distances in dp.
+ */
+function dropAtPitch(drop: number, tunedPitch: number, pitch: number, cameraDistance: number) {
+  const tuned = (tunedPitch * Math.PI) / 180;
+  const actual = (pitch * Math.PI) / 180;
+  const onScreen = (drop * Math.cos(tuned)) / (1 - (drop * Math.sin(tuned)) / cameraDistance);
+  return onScreen / (Math.cos(actual) + (onScreen * Math.sin(actual)) / cameraDistance);
+}
 
 export function adaptiveNavCamera(speedMps: number, visibleHeight: number, previous?: NavCamera): NavCamera {
   const kmh = Math.max(0, Number.isFinite(speedMps) ? speedMps * 3.6 : 0);
@@ -84,7 +101,9 @@ export function adaptiveNavCamera(speedMps: number, visibleHeight: number, previ
   // the map shows the road ahead.
   const metersPerDp = 152500 / 2 ** zoom;
   const dropDp = Math.min(200, Math.max(90, visibleHeight * RIDER_DROP)) - (moving ? MOVING_LIFT : 0);
-  const lookAheadMeters = Math.round(dropDp * metersPerDp);
+  const tunedPitch = pitch === FAST_PITCH ? TUNED_FAST_PITCH : pitch === MOVING_PITCH ? TUNED_MOVING_PITCH : pitch;
+  const groundDp = dropAtPitch(dropDp, tunedPitch, pitch, visibleHeight * CAMERA_DISTANCE);
+  const lookAheadMeters = Math.round(groundDp * metersPerDp);
 
   return { zoom, lookAheadMeters, pitch, moving };
 }
