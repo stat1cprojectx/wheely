@@ -11,7 +11,7 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - Ask me followup questions if something requires clarity
 
 ## Where things stand
-**Preview 17 (0.17.0) is committed and pushed**; the rider starts the GitHub build. It adds saved places (tilt and arrow from Preview 16 included). Not yet built or tried. Next: the rider tests saved places, tilt, rider arrow and buttons.
+**Preview 17 (0.17.0) is committed and pushed**; the rider starts the GitHub build. It adds saved places (tilt and arrow from Preview 16 included). Rider checked the saved places layout and functions in Expo Go: fine (will retest with the other pending cases). The APK is not yet tried. Next: the rider tests saved places, tilt, rider arrow and buttons.
 - Preview 15 (GitHub run `52139348789`, 27/12) results: turn banner (closed), hidden place and transit icons (passed), GitHub build (passed). Buttons pair normally and no longer need manual re-pairing, though the rider feels they still drop briefly and come back (check the bike log).
 - Preview 16 (0.16.0, tilt raised to 20° stopped, 36° moving, 43° above 60 km/h): the rider started its workflow; no result or test reported.
 - GitHub builds work: `.github/workflows/android-preview.yml` (the rider starts it on GitHub, this Codespace cannot; `eas build --local`, same signing key, `EXPO_TOKEN` repository secret; about 20 min). Use it while the EAS free builds are used up (reset 1 Jan 2027).
@@ -28,7 +28,8 @@ Short handoff for Wheely: an Android motorcycle dashboard (navigation, calls, mu
 - Goal: make the app complete enough to share with friends who have the same bike.
 - Passed on Preview 8/9: PLAY SONGS on landing; song, artist and cover on landing and map screens; volume slider and Back out of it; Call row in More only during a trip; Play with the music app closed (Spotify flashes up, then Wheely returns); pause/resume/next/previous; music after a call; no click delay; Preview 9 landing layout ("everything looks nice").
 - Passed earlier: calls (incl. during a ride) and headset audio (6); turn icons, screen stays on, low-speed zoom, stop tuning it (4); yellow highlight, smooth arrow, out-and-back route, auto reroute setting, two-wheeler routes (3); 2-press Back, Update Home/Work, map pick, light theme, transitions, map layout, ride bar, media and call cards.
-- Never confirmed on a device: START from a chosen origin, zoom-based route width/border, route notice, BLE HID keyboard remotes.
+- Confirmed by the rider (29/12): START from a chosen origin, zoom-based route width/border, route notice.
+- BLE HID keyboard remotes: never tried on a device; the rider dropped the test for now (29/12) and will plan it with the public release later.
 - App icon: `assets/icon.png` and `assets/adaptive-icon.png`, cut from the rider's `assets/logo/logo wheely 1.png` (emblem within 300 px of centre).
 
 ## Next
@@ -75,7 +76,7 @@ Routes: `/`, `/navigation`, `/more`, `/contacts`, `/settings`, `/controller`.
 
 ### Search (`DestinationOverlay`, used by `/navigation` and More's Update rows and Add saved place)
 - Search field, voice row, then large cards (current location for origin, select on map, Home, Work, saved places), then results. The list scrolls with the highlight.
-- Saved places (first version tried in Expo Go: search and map pick worked; the rider then moved managing to More to declutter. This layout not yet tried). Rider's decisions:
+- Saved places (first version tried in Expo Go: search and map pick worked; the rider then moved managing to More to declutter. This layout: fine in Expo Go; not yet tried in a build). Rider's decisions:
   - "Where to?" only lists them, after Home and Work, A–Z by the name shown (custom name, else maps name), destination only, not "From". No limit.
   - More → Update Saved Places (`SavedPlacesEditor.tsx`): "Add saved place" on top, then the places A–Z; selecting one opens Rename / Delete (asks to confirm). No separate Edit button. An empty name brings back the maps name. Home and Work keep their own Update rows.
   - Adding uses the Update Home search and map pick, saves at once with the maps name, returns to the list with the new row highlighted and does not start a trip. Same spot again (within ~5 m) highlights the existing one.
