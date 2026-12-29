@@ -17,7 +17,12 @@ import { useAppStore } from '../src/store/appStore';
 import { releaseRinging } from '../src/store/callStore';
 import { spacing, useTheme } from '../src/theme/tokens';
 
-const ORDER = ['volume', 'phone', 'home', 'work', 'places', 'settings', 'go-back'];
+const MENU_ORDER = ['volume', 'home', 'work', 'places', 'settings', 'go-back'];
+// From the navigation screen: saved locations are not changed mid-trip.
+const TRIP_ORDER = ['volume', 'phone', 'settings', 'go-back'];
+
+/** Rows keep this size and only shrink on a short screen, never too far for their icon. */
+const ROW = { flex: undefined, flexGrow: 0, flexShrink: 1, flexBasis: 112, minHeight: 96 };
 
 export default function MoreScreen() {
   const router = useRouter();
@@ -71,7 +76,7 @@ export default function MoreScreen() {
   const focus = useFocusScope({
     id: 'more',
     priority: 0,
-    order: inTrip ? ORDER : ORDER.filter((id) => id !== 'phone'),
+    order: inTrip ? TRIP_ORDER : MENU_ORDER,
     initial: 'volume',
     onMove: (direction, current) => {
       if (!adjusting || current !== 'volume') return false;
@@ -135,6 +140,7 @@ export default function MoreScreen() {
               <MenuRow
                 id="phone"
                 focus={focus}
+                style={ROW}
                 icon="call"
                 iconColor={colors.success}
                 title="Call someone?"
@@ -143,41 +149,49 @@ export default function MoreScreen() {
                 onPress={() => router.push('/contacts')}
               />
             )}
-            <MenuRow
-              id="home"
-              focus={focus}
-              icon="home"
-              iconColor={colors.secondary}
-              title="Update Home"
-              subtitle={homePlace?.name ?? 'Set home location'}
-              trailingIcon="edit-location-alt"
-              trailingColor={colors.secondary}
-              onPress={() => setEditing('home')}
-            />
-            <MenuRow
-              id="work"
-              focus={focus}
-              icon="work"
-              iconColor={colors.primary}
-              title="Update Work"
-              subtitle={workPlace?.name ?? 'Set work location'}
-              trailingIcon="edit-location-alt"
-              trailingColor={colors.primary}
-              onPress={() => setEditing('work')}
-            />
-            <MenuRow
-              id="places"
-              focus={focus}
-              icon="bookmarks"
-              iconColor={colors.tertiary}
-              title="Update Saved Places"
-              subtitle="Add, rename or delete"
-              trailingColor={colors.tertiary}
-              onPress={openPlaces}
-            />
+            {!inTrip && (
+              <>
+                <MenuRow
+                  id="home"
+                  focus={focus}
+                  style={ROW}
+                  icon="home"
+                  iconColor={colors.secondary}
+                  title="Update Home"
+                  subtitle={homePlace?.name ?? 'Set home location'}
+                  trailingIcon="edit-location-alt"
+                  trailingColor={colors.secondary}
+                  onPress={() => setEditing('home')}
+                />
+                <MenuRow
+                  id="work"
+                  focus={focus}
+                  style={ROW}
+                  icon="work"
+                  iconColor={colors.primary}
+                  title="Update Work"
+                  subtitle={workPlace?.name ?? 'Set work location'}
+                  trailingIcon="edit-location-alt"
+                  trailingColor={colors.primary}
+                  onPress={() => setEditing('work')}
+                />
+                <MenuRow
+                  id="places"
+                  focus={focus}
+                  style={ROW}
+                  icon="bookmarks"
+                  iconColor={colors.tertiary}
+                  title="Update Saved Places"
+                  subtitle="Add, rename or delete"
+                  trailingColor={colors.tertiary}
+                  onPress={openPlaces}
+                />
+              </>
+            )}
             <MenuRow
               id="settings"
               focus={focus}
+              style={ROW}
               icon="settings"
               iconColor={colors.onSurfaceVariant}
               title="Settings"

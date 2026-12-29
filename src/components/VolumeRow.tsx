@@ -37,9 +37,9 @@ export function VolumeRow({ focus, fraction, adjusting, onSet, onPress }: Props)
       accessibilityLabel={`Volume ${percent}%`}
       radius={radius.xl}
       style={{
-        flex: 1,
+        flexShrink: 1,
+        flexBasis: 128,
         minHeight: 96,
-        maxHeight: 128,
         flexDirection: 'row',
         alignItems: 'center',
         gap: spacing.md,

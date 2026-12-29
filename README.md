@@ -2,7 +2,7 @@
 
 A dashboard for a portrait-mounted phone on a motorcycle: navigation, calls and music, all usable with the handlebar buttons (**Up, Down, Enter, Back**). Touch works too. Android only; built with Expo Router and React Native.
 
-Current version: **0.17.0 (Preview 17)**, a prototype road-tested on a Honda H'ness and a Nothing Phone 2.
+Current version: **0.18.0 (Preview 18)**, a prototype road-tested on a Honda H'ness and a Nothing Phone 2.
 
 ## What it does
 
@@ -17,7 +17,7 @@ Current version: **0.17.0 (Preview 17)**, a prototype road-tested on a Honda H'n
 | --- | --- |
 | `/` | Where to?, Call someone?, music, More |
 | `/navigation` | Search (with Home, Work and saved places), map pick, route preview and the ride |
-| `/more` | Volume, Update Home, Update Work, Update Saved Places, Settings (and Call someone? during a trip) |
+| `/more` | Volume and Settings, with Update Home, Work and Saved Places from the main menu, or Call someone? from the navigation screen |
 | `/contacts` | Last contacted, favourites, find a contact |
 | `/settings` | Display, audio, rerouting, music app, button sounds, controller |
 | `/controller` | Bike button status, last button received, on-screen test pad |
